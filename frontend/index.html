@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PYRAX · Python Runtime &amp; Analysis eXplorer</title>
+<link rel="stylesheet" href="/assets/css/pyrax.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><path d="M20 3 5 9v10c0 9 6 15 15 18 9-3 15-9 15-18V9z" fill="none" stroke="#2ea8ff" stroke-width="2"/><text x="20" y="25" text-anchor="middle" font-size="14" fill="#7fd8ff" font-family="monospace">Py</text></svg>
+    <div><h1>PYRAX</h1><p>Python Runtime &amp; Analysis eXplorer</p></div></div>
+  <div class="tag">Investigar · Analizar · Descubrir</div>
+  <div class="sys"><span id="sysdot" class="dot"></span><span id="systext">Conectando…</span></div>
+</header>
+<div class="shell">
+  <nav class="side" id="side"></nav>
+  <main>
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <section class="grid" id="view-structure">
+      <div class="panel tree-panel">
+        <h2>Árbol de Estructura</h2>
+        <div class="row"><select id="target" aria-label="Objetivo"></select></div>
+        <input id="search" type="search" placeholder="Buscar módulo, función…" aria-label="Buscar">
+        <div id="tree" class="tree" role="tree"></div>
+      </div>
+      <div class="panel detail-panel"><h2>Detalles del Elemento</h2><div id="detail" class="empty">Seleccione un elemento del árbol.</div></div>
+      <div class="panel status-panel"><h2>Estado del Análisis</h2><div id="status"></div></div>
+    </section>
+    <section class="panel pending" id="view-pending" hidden></section>
+    <section class="panel monitor">
+      <div class="mtabs" id="mtabs"></div>
+      <div id="mbody" class="mbody"></div>
+    </section>
+  </main>
+</div>
+<footer class="foot"><span id="foot">PYRAX</span><span>Listo para explorar…</span></footer>
+<script src="/assets/js/app.js"></script>
+</body>
+</html>

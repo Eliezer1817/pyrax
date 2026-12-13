@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""PYRAX · CLI mínima (hito 0.1)."""
+import argparse
+import json
+import sys
+
+from engine.discovery.explorer import TargetError, explore_stdlib
+from targets.stdlib.profiles import PROFILES, list_profiles
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="pyrax", description="PYRAX · Python Runtime & Analysis eXplorer")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("targets", help="Lista los objetivos iniciales")
+    e = sub.add_parser("explore", help="Explora un módulo de la biblioteca estándar y emite JSON")
+    e.add_argument("target")
+    e.add_argument("--out", help="Archivo de salida (por defecto stdout)")
+    e.add_argument("--compact", action="store_true")
+    s = sub.add_parser("serve", help="Inicia la API local y la interfaz web")
+    s.add_argument("--host", default=None)
+    s.add_argument("--port", type=int, default=None)
+    a = p.parse_args(argv)
+
+    if a.cmd == "targets":
+        for t in list_profiles():
+            print(f"{t['name']:<12} {t['reason']}")
+        return 0
+    if a.cmd == "explore":
+        if a.target not in PROFILES:
+            print(f"Objetivo no permitido: {a.target}. Use 'targets'.", file=sys.stderr)
+            return 2
+        try:
+            result = explore_stdlib(a.target)
+        except TargetError as ex:
+            print(f"Error: {ex}", file=sys.stderr)
+            return 1
+        text = json.dumps(result, ensure_ascii=False, indent=None if a.compact else 2, sort_keys=False)
+        if a.out:
+            with open(a.out, "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+            print(f"{result['stats']['symbols']} símbolos -> {a.out}", file=sys.stderr)
+        else:
+            print(text)
+        return 0
+    if a.cmd == "serve":
+        from backend.app import serve
+        serve(a.host, a.port)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
