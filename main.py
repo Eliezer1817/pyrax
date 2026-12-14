@@ -83,17 +83,24 @@ def main(argv=None):
         return 0
     if a.cmd == "criticals":
         from engine.static.analyzer import analyze
-        filas = []
+        por_nivel = {"critico": [], "alto": []}
         for t in PROFILES:
             r = analyze(t)
             alcance = r["stats"]["reach"]["importers"]
-            filas += [(t, f, alcance) for f in r["findings"] if f["severity"] == "critico"]
+            for f in r["findings"]:
+                if f["severity"] in por_nivel:
+                    por_nivel[f["severity"]].append((t, f, alcance))
+        filas, etiqueta = por_nivel["critico"], "críticos"
+        if not filas:
+            print("0 críticos: ningún fallo confirmado del intérprete.")
+            print("El techo del análisis estático es alto; la cima actual es:")
+            filas, etiqueta = por_nivel["alto"], "en alto"
         mecanismos = {}
         for t, f, _a in filas:
             mecanismos.setdefault(f["sink"], []).append(f["entry"])
         candidatos = {(t, f["entry"], f["sink"]) for t, f, _a in filas}
         print(f"{len(filas)} filas · {len(candidatos)} candidatos · {len(mecanismos)} mecanismos "
-              f"· {len({f['category'] for _t, f, _a in filas})} familias")
+              f"· {len({f['category'] for _t, f, _a in filas})} familias {etiqueta}")
         print("por mecanismo:")
         for sink, entradas in sorted(mecanismos.items(), key=lambda kv: -len(kv[1])):
             muestra = ", ".join(sorted(set(entradas))[:6])
@@ -102,16 +109,27 @@ def main(argv=None):
         for t, f, _alcance in filas:
             print(f"  {f['score']:<5} {t:<10} {f['entry']:<20} -> {f['sink']:<16} {f['rubric'][:64]}")
         if a.report:
-            lineas = ["# PYRAX · candidatos críticos", "",
-                      f"{len(filas)} filas, {len(candidatos)} candidatos, {len(mecanismos)} mecanismos y "
-                      f"{len({f['category'] for _t, f, _a in filas})} familias sobre {len(PROFILES)} "
-                      "objetivos. Las filas cuentan entradas: seis alias de la misma llamada son seis "
-                      "filas y un mecanismo.", "",
-                      "Un crítico acá significa ejecución de código o control del proceso **con datos "
-                      "del llamador**: no es un fallo por sí solo, es la superficie donde un fallo se "
-                      "vuelve grave.", "",
-                      "| objetivo | entrada | sink | prioridad | alcance | razón |",
-                      "|---|---|---|---|---|---|"]
+            lineas = ["# PYRAX · candidatos en el techo estático", "",
+                      "## La regla", "",
+                      "Crítico se reserva para un **fallo confirmado del intérprete**: que haga algo "
+                      "incorrecto con una entrada válida. Una API peligrosa alcanzable con datos del "
+                      "llamador es la superficie donde un fallo se vuelve grave, no el fallo, así que "
+                      "es **alto**. El análisis estático no puede confirmar un fallo y su techo es alto.",
+                      "",
+                      f"## Hoy: {len(por_nivel['critico'])} críticos", ""]
+            if por_nivel["critico"]:
+                lineas.append(f"{len(por_nivel['critico'])} candidatos con fallo confirmado.")
+            else:
+                lineas.append("Ninguno. No hay fallo confirmado del intérprete en los "
+                              f"{len(PROFILES)} objetivos.")
+            lineas += ["",
+                       f"## La cima en alto: {len(filas)} filas, {len(candidatos)} candidatos, "
+                       f"{len(mecanismos)} mecanismos, "
+                       f"{len({f['category'] for _t, f, _a in filas})} familias", "",
+                       "Las filas cuentan entradas: seis alias de la misma llamada son seis filas y "
+                       "un mecanismo.", "",
+                       "| objetivo | entrada | sink | prioridad | alcance | razón |",
+                       "|---|---|---|---|---|---|"]
             for t, f, alcance in filas:
                 lineas.append(f"| `{t}` | `{f['entry']}` | `{f['sink']}` | {f['score']} | "
                               f"{alcance} | {f['note'][:90]} |")

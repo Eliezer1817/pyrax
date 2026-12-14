@@ -24,7 +24,8 @@ class SinkFixtureTests(unittest.TestCase):
         f = next(x for x in self.by_entry["sink_pkg.public_entry"] if x["sink"] == "eval")
         self.assertEqual(f["depth"], 1)
         self.assertEqual(f["path"], ["sink_pkg.public_entry", "sink_pkg._inner"])
-        self.assertEqual(f["severity"], "critico")
+        self.assertEqual(f["severity"], "alto")          # techo estático
+        self.assertEqual(f["base_severity"], "critico")  # el sink sigue siendo de catálogo crítico
         self.assertEqual(f["category"], "ejecucion")
 
     def test_direct_sink_is_found(self):
@@ -51,7 +52,7 @@ class SinkFixtureTests(unittest.TestCase):
         self.assertEqual(self.r["schema_version"], "0.2")
         self.assertEqual(self.r["stats"]["findings"], len(self.r["findings"]))
         self.assertEqual(self.r["stats"]["by_severity"],
-                         {"critico": 2, "alto": 2, "medio": 1, "bajo": 0})
+                         {"critico": 0, "alto": 4, "medio": 1, "bajo": 0})
         self.assertEqual(self.r["stats"]["tainted"], 4)
         self.assertTrue(self.r["limitations"])
 
@@ -59,20 +60,23 @@ class SinkFixtureTests(unittest.TestCase):
         self.assertEqual(LEVELS, ["bajo", "medio", "alto", "critico"])
         niveles = {f["severity"] for f in self.r["findings"]}
         self.assertTrue(niveles <= set(LEVELS))
-        self.assertIn("critico", niveles)
+        # crítico se reserva para un fallo confirmado del intérprete: el estático no llega
+        self.assertNotIn("critico", niveles)
 
-    def test_critical_needs_caller_data(self):
-        """El mismo eval: critico si lo alimenta el llamador, alto si es una constante."""
+    def test_caller_data_raises_priority_within_the_ceiling(self):
+        """El mismo eval: el dato del llamador sube la prioridad, pero no pasa de alto."""
         f = {x["entry"]: x for x in self.r["findings"]}
-        self.assertEqual(f["sink_pkg.Handler.handle"]["severity"], "critico")
+        self.assertEqual(f["sink_pkg.Handler.handle"]["severity"], "alto")
         self.assertEqual(f["sink_pkg.public_constante"]["severity"], "alto")
-        self.assertEqual(f["sink_pkg.public_constante"]["base_severity"], "critico")
+        self.assertGreater(f["sink_pkg.Handler.handle"]["score"], f["sink_pkg.public_constante"]["score"])
         self.assertIn("datos internos", f["sink_pkg.public_constante"]["rubric"])
+        self.assertIn("techo estático", f["sink_pkg.Handler.handle"]["rubric"])
 
     def test_rubric_explains_the_level(self):
         f = self.by_entry["sink_pkg.public_entry"][0]
         self.assertIn("llamador", f["rubric"])
-        self.assertEqual(f["severity"], "critico")
+        self.assertIn("techo estático", f["rubric"])
+        self.assertEqual(f["severity"], "alto")
 
     def test_taint_separates_caller_data_from_constants(self):
         """El mismo sink cambia de prioridad según si el argumento viene del llamador."""
@@ -118,12 +122,21 @@ class ReachTests(unittest.TestCase):
         r = analyze("tarfile")
         self.assertEqual(r["stats"]["reach"]["level"], "nicho")
 
-    def test_os_popen_is_critical(self):
+    def test_os_popen_tops_at_high(self):
         r = analyze("os")
         f = next(x for x in r["findings"] if x["sink"] == "subprocess.Popen")
-        self.assertEqual(f["severity"], "critico")
-        self.assertEqual(f["score"], 12.0)
+        self.assertEqual(f["severity"], "alto")
+        self.assertEqual(f["base_severity"], "critico")
+        self.assertGreater(f["score"], 8.0)
         self.assertIn("alcance extendido", f["rubric"])
+        self.assertIn("techo estático", f["rubric"])
+
+    def test_no_static_finding_reaches_critical(self):
+        """La regla, sobre todos los objetivos: sin fallo confirmado no hay crítico."""
+        from targets.stdlib.profiles import PROFILES
+        for t in PROFILES:
+            for f in analyze(t)["findings"]:
+                self.assertNotEqual(f["severity"], "critico", f"{t}:{f['entry']}")
 
 
 class StdlibAnalysisTests(unittest.TestCase):
@@ -142,6 +155,7 @@ class StdlibAnalysisTests(unittest.TestCase):
         self.assertIn("| `pathlib` |", md)
         self.assertIn("No son vulnerabilidades", md)
         self.assertIn("| **critico** |", md)
+        self.assertIn("fallo confirmado", md)
         self.assertIn("alcance", md)
 
 

@@ -2,20 +2,20 @@
 
 Candidatos detectados por alcanzabilidad estática, ordenados por prioridad. **No son vulnerabilidades confirmadas**: falta la entrada concreta que dispare cada cadena.
 
-Escala de cuatro niveles. `base` es la gravedad del sink en el catálogo; el nivel final suma el dato del llamador y el alcance del módulo (cuántos módulos de la stdlib lo importan), y resta cuando un sink crítico se alimenta con datos internos.
+Escala de cuatro niveles. `base` es la gravedad del sink en el catálogo; el nivel final suma el dato del llamador y el alcance del módulo (cuántos módulos de la stdlib lo importan), y resta cuando un sink crítico se alimenta con datos internos. El techo del análisis estático es **alto**: una API peligrosa es la superficie donde un fallo se vuelve grave, no el fallo. Solo la verificación puede confirmar un fallo, y entonces sí sería crítico.
 
 | nivel | cuándo |
 |---|---|
-| **critico** | ejecución de código, shell o deserialización alcanzable con datos del llamador, o cualquier sink que sume alcance extendido |
-| **alto** | escritura fuera del destino, borrado de árboles, o un sink crítico sin datos del llamador |
+| **critico** | solo un fallo confirmado del intérprete: que haga algo incorrecto con una entrada válida. El análisis estático no emite este nivel |
+| **alto** | la cima estática: ejecución de código, shell o deserialización alcanzable con datos del llamador, o cualquier sink que sume alcance extendido |
 | **medio** | destrucción de un archivo, carrera de tiempo, cripto débil, con datos del llamador |
 | **bajo** | sinks con datos internos, permisos, o formatos que ya validan rutas |
 
 | objetivo | alcance | funciones | sinks | candidatos | con dato | critico | alto | medio | bajo |
 |---|---|---|---|---|---|---|---|---|---|
-| `os` | extendido (190) | 61 | 2 | 8 | 8 | 8 | 0 | 0 | 0 |
+| `os` | extendido (190) | 61 | 2 | 8 | 8 | 0 | 8 | 0 | 0 |
 | `pathlib` | común (8) | 117 | 3 | 4 | 4 | 0 | 2 | 2 | 0 |
-| `pickle` | común (9) | 124 | 2 | 2 | 2 | 2 | 0 | 0 | 0 |
+| `pickle` | común (9) | 124 | 2 | 2 | 2 | 0 | 2 | 0 | 0 |
 | `json` | común (5) | 23 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `zipfile` | común (5) | 117 | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | `tarfile` | nicho (3) | 134 | 4 | 18 | 13 | 0 | 4 | 10 | 4 |
@@ -35,42 +35,42 @@ Escala de cuatro niveles. `base` es la gravedad del sink en el catálogo; el niv
 | `xml.sax` | nicho (3) | 187 | 1 | 3 | 0 | 0 | 0 | 3 | 0 |
 | `xml.dom.minidom` | nicho (2) | 215 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-Totales: critico 10, alto 19, medio 18, bajo 7
+Totales: critico 0, alto 29, medio 18, bajo 7
 
 ## `os`
 
-- **[CRITICO] shell** · prioridad 12.0 · `os.execl` (os.py:537) → `os.exec` (os.py:537) · profundidad 0 · **dato del llamador**
+- **[ALTO] shell** · prioridad 9.0 · `os.execl` (os.py:537) → `os.exec` (os.py:537) · profundidad 0 · **dato del llamador**
   - cadena: `execl`
   - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
-  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
-- **[CRITICO] shell** · prioridad 12.0 · `os.execle` (os.py:544) → `os.exec` (os.py:544) · profundidad 0 · **dato del llamador**
+  - nivel: base critico → alto (+1 el argumento viene del llamador; +1 alcance extendido; techo estático: crítico se reserva para un fallo confirmado del intérprete; la API pública es el sink)
+- **[ALTO] shell** · prioridad 9.0 · `os.execle` (os.py:544) → `os.exec` (os.py:544) · profundidad 0 · **dato del llamador**
   - cadena: `execle`
   - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
-  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
-- **[CRITICO] shell** · prioridad 12.0 · `os.execlp` (os.py:552) → `os.exec` (os.py:552) · profundidad 0 · **dato del llamador**
+  - nivel: base critico → alto (+1 el argumento viene del llamador; +1 alcance extendido; techo estático: crítico se reserva para un fallo confirmado del intérprete; la API pública es el sink)
+- **[ALTO] shell** · prioridad 9.0 · `os.execlp` (os.py:552) → `os.exec` (os.py:552) · profundidad 0 · **dato del llamador**
   - cadena: `execlp`
   - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
-  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
-- **[CRITICO] shell** · prioridad 12.0 · `os.execlpe` (os.py:559) → `os.exec` (os.py:559) · profundidad 0 · **dato del llamador**
+  - nivel: base critico → alto (+1 el argumento viene del llamador; +1 alcance extendido; techo estático: crítico se reserva para un fallo confirmado del intérprete; la API pública es el sink)
+- **[ALTO] shell** · prioridad 9.0 · `os.execlpe` (os.py:559) → `os.exec` (os.py:559) · profundidad 0 · **dato del llamador**
   - cadena: `execlpe`
   - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
-  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
-- **[CRITICO] shell** · prioridad 12.0 · `os.execvp` (os.py:568) → `os.exec` (os.py:568) · profundidad 0 · **dato del llamador**
+  - nivel: base critico → alto (+1 el argumento viene del llamador; +1 alcance extendido; techo estático: crítico se reserva para un fallo confirmado del intérprete; la API pública es el sink)
+- **[ALTO] shell** · prioridad 9.0 · `os.execvp` (os.py:568) → `os.exec` (os.py:568) · profundidad 0 · **dato del llamador**
   - cadena: `execvp`
   - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
-  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
-- **[CRITICO] shell** · prioridad 12.0 · `os.execvpe` (os.py:576) → `os.exec` (os.py:576) · profundidad 0 · **dato del llamador**
+  - nivel: base critico → alto (+1 el argumento viene del llamador; +1 alcance extendido; techo estático: crítico se reserva para un fallo confirmado del intérprete; la API pública es el sink)
+- **[ALTO] shell** · prioridad 9.0 · `os.execvpe` (os.py:576) → `os.exec` (os.py:576) · profundidad 0 · **dato del llamador**
   - cadena: `execvpe`
   - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
-  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
-- **[CRITICO] shell** · prioridad 12.0 · `os.popen` (os.py:978) → `os.popen` (os.py:978) · profundidad 0 · **dato del llamador**
+  - nivel: base critico → alto (+1 el argumento viene del llamador; +1 alcance extendido; techo estático: crítico se reserva para un fallo confirmado del intérprete; la API pública es el sink)
+- **[ALTO] shell** · prioridad 9.0 · `os.popen` (os.py:978) → `os.popen` (os.py:978) · profundidad 0 · **dato del llamador**
   - cadena: `popen`
   - pasa la cadena a /bin/sh con shell=True; verificado que ejecuta el segundo comando
-  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
-- **[CRITICO] shell** · prioridad 12.0 · `os.popen` (os.py:978) → `subprocess.Popen` (os.py:987) · profundidad 0 · **dato del llamador**
+  - nivel: base critico → alto (+1 el argumento viene del llamador; +1 alcance extendido; techo estático: crítico se reserva para un fallo confirmado del intérprete; la API pública es el sink)
+- **[ALTO] shell** · prioridad 9.0 · `os.popen` (os.py:978) → `subprocess.Popen` (os.py:987) · profundidad 0 · **dato del llamador**
   - cadena: `popen`
   - shell=True con argumentos externos es inyección de comandos
-  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido)
+  - nivel: base critico → alto (+1 el argumento viene del llamador; +1 alcance extendido; techo estático: crítico se reserva para un fallo confirmado del intérprete)
 
 ## `pathlib`
 
@@ -93,14 +93,14 @@ Totales: critico 10, alto 19, medio 18, bajo 7
 
 ## `pickle`
 
-- **[CRITICO] deserializacion** · prioridad 10.0 · `pickle._load` (pickle.py:1762) → `pickle.load` (pickle.py:1762) · profundidad 0 · **dato del llamador**
+- **[ALTO] deserializacion** · prioridad 7.5 · `pickle._load` (pickle.py:1762) → `pickle.load` (pickle.py:1762) · profundidad 0 · **dato del llamador**
   - cadena: `_load`
   - deserializar datos no confiables ejecuta código arbitrario. En este intérprete `load` se resuelve a `_pickle.load` (extensión en C, sin fuente .py); `pickle._load` es el camino en Python puro
-  - nivel: base critico → critico (+1 el argumento viene del llamador; el nombre público es un alias)
-- **[CRITICO] deserializacion** · prioridad 10.0 · `pickle._loads` (pickle.py:1767) → `pickle.loads` (pickle.py:1767) · profundidad 0 · **dato del llamador**
+  - nivel: base critico → alto (+1 el argumento viene del llamador; techo estático: crítico se reserva para un fallo confirmado del intérprete; el nombre público es un alias)
+- **[ALTO] deserializacion** · prioridad 7.5 · `pickle._loads` (pickle.py:1767) → `pickle.loads` (pickle.py:1767) · profundidad 0 · **dato del llamador**
   - cadena: `_loads`
   - deserializar datos no confiables ejecuta código arbitrario. En este intérprete `loads` se resuelve a `_pickle.loads` (extensión en C, sin fuente .py); `pickle._loads` es el camino en Python puro
-  - nivel: base critico → critico (+1 el argumento viene del llamador; el nombre público es un alias)
+  - nivel: base critico → alto (+1 el argumento viene del llamador; techo estático: crítico se reserva para un fallo confirmado del intérprete; el nombre público es un alias)
 
 ## `json`
 

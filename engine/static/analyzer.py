@@ -90,6 +90,10 @@ SHELL_KW_SINKS = {"subprocess.run", "subprocess.call", "subprocess.check_output"
 
 #: escala de cuatro niveles, de menor a mayor
 LEVELS = ["bajo", "medio", "alto", "critico"]
+# Regla: crítico se reserva para un fallo confirmado del intérprete. Una API peligrosa
+# alcanzable con datos del llamador es la superficie donde un fallo se vuelve grave, no un
+# fallo: eso es alto. El análisis estático no puede confirmar un fallo, así que su techo es alto.
+TECHO_ESTATICO = "alto"
 
 #: cuántos módulos de la stdlib importan al objetivo -> qué tan lejos llega un fallo suyo
 REACH_LEVELS = [(30, "extendido"), (5, "común"), (0, "nicho")]
@@ -108,6 +112,8 @@ LIMITATIONS = [
     "reflexión no se resuelven.",
     "Solo cubre código Python: las extensiones nativas (_io, _pickle, _socket, el núcleo en C) "
     "no tienen fuente .py y quedan fuera del análisis.",
+    "Crítico se reserva para un fallo confirmado del intérprete: una API peligrosa con datos "
+    "del llamador es alto, porque es la superficie donde un fallo se vuelve grave, no el fallo.",
 ]
 
 
@@ -183,7 +189,11 @@ def _classify(base, tainted, reach_label):
     if base == "critico" and not tainted:
         steps -= 1
         razones.append("-1 sink crítico alimentado con datos internos")
-    return _escalate(base, steps), "; ".join(razones)
+    nivel = _escalate(base, steps)
+    if LEVELS.index(nivel) > LEVELS.index(TECHO_ESTATICO):
+        nivel = TECHO_ESTATICO
+        razones.append("techo estático: crítico se reserva para un fallo confirmado del intérprete")
+    return nivel, "; ".join(razones)
 
 
 def _param_names(node):
@@ -583,6 +593,9 @@ def overview(names=None):
             "candidatos": len({(f["target"], f["entry"], f["sink"]) for f in top}),
             "mecanismos": len({f["sink"] for f in top}),
             "familias": len(cats),
+            "altos_mecanismos": len({f["sink"] for f in top if f["severity"] == "alto"}),
+            "altos_candidatos": len({(f["target"], f["entry"], f["sink"])
+                                      for f in top if f["severity"] == "alto"}),
             "criticos_mecanismos": len({f["sink"] for f in top if f["severity"] == "critico"}),
             "criticos_candidatos": len({(f["target"], f["entry"], f["sink"])
                                          for f in top if f["severity"] == "critico"}),
@@ -604,11 +617,14 @@ def render_report(results, title="PYRAX · informe estático"):
            "**No son vulnerabilidades confirmadas**: falta la entrada concreta que dispare cada cadena.",
            "", "Escala de cuatro niveles. `base` es la gravedad del sink en el catálogo; el nivel "
            "final suma el dato del llamador y el alcance del módulo (cuántos módulos de la stdlib lo "
-           "importan), y resta cuando un sink crítico se alimenta con datos internos.",
+           "importan), y resta cuando un sink crítico se alimenta con datos internos. El techo del "
+           "análisis estático es **alto**: una API peligrosa es la superficie donde un fallo se vuelve "
+           "grave, no el fallo. Solo la verificación puede confirmar un fallo, y entonces sí sería crítico.",
            "", "| nivel | cuándo |", "|---|---|",
-           "| **critico** | ejecución de código, shell o deserialización alcanzable con datos del llamador, "
-           "o cualquier sink que sume alcance extendido |",
-           "| **alto** | escritura fuera del destino, borrado de árboles, o un sink crítico sin datos del llamador |",
+           "| **critico** | solo un fallo confirmado del intérprete: que haga algo incorrecto con "
+           "una entrada válida. El análisis estático no emite este nivel |",
+           "| **alto** | la cima estática: ejecución de código, shell o deserialización alcanzable con "
+           "datos del llamador, o cualquier sink que sume alcance extendido |",
            "| **medio** | destrucción de un archivo, carrera de tiempo, cripto débil, con datos del llamador |",
            "| **bajo** | sinks con datos internos, permisos, o formatos que ya validan rutas |", ""]
     total = {nivel: 0 for nivel in reversed(LEVELS)}

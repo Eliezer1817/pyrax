@@ -55,7 +55,8 @@ async function renderMetrics() {
     kpi(t.edges, "aristas"), kpi(t.sinks, "sinks"),
     kpi(t.findings, `candidatos · ${o.distintos.candidatos} distintos`),
     kpi(t.tainted, "con dato del llamador", "warn"),
-    kpi(lv.critico, `críticos · ${o.distintos.criticos_mecanismos} mecanismos`, "crit"),
+    kpi(lv.alto, `alto · ${o.distintos.altos_mecanismos} mecanismos`, "warn"),
+    kpi(lv.critico, "críticos · solo fallos confirmados", "crit"),
   ].join("");
 
   const total = Object.values(lv).reduce((a, b) => a + b, 0) || 1;
@@ -77,7 +78,7 @@ async function renderMetrics() {
   renderVerify();          // se pinta aparte: las sondas tardan y no deben frenar el resto
 
   const maxScore = o.top.length ? o.top[0].score : 1;
-  $("#ch-top").innerHTML = `<p class="empty" style="margin:0 0 8px">Una fila por entrada y sink: los alias de la misma llamada y las llamadas repetidas en la misma línea cuentan una vez. Los críticos son ${o.distintos.criticos_mecanismos} mecanismos en ${o.distintos.criticos_candidatos} candidatos.</p><table class="tbl"><thead><tr><th>nivel</th><th>cadena</th><th>sink</th><th>objetivo</th><th>prioridad</th></tr></thead><tbody>${
+  $("#ch-top").innerHTML = `<p class="empty" style="margin:0 0 8px">Una fila por entrada y sink: los alias de la misma llamada y las llamadas repetidas en la misma línea cuentan una vez. Crítico se reserva para un fallo confirmado del intérprete, así que hoy hay ${lv.critico}. La cima es alto: ${o.distintos.altos_mecanismos} mecanismos en ${o.distintos.altos_candidatos} candidatos.</p><table class="tbl"><thead><tr><th>nivel</th><th>cadena</th><th>sink</th><th>objetivo</th><th>prioridad</th></tr></thead><tbody>${
     o.top.map((f) => `<tr>
       <td><span class="pill ${f.severity}">${f.severity}</span></td>
       <td class="mono">${esc(f.path.map((x) => x.split(".").pop()).join(" → "))}${f.tainted ? '<span class="tagd">dato</span>' : ""}${f.via_atributo ? '<span class="tagd">attr</span>' : ""}</td>

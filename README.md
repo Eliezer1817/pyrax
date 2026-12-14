@@ -42,7 +42,13 @@ a una extensión en C (`loads` → `_pickle.loads`), reporta el camino en Python
 en vez de devolver cero. El nivel final sale de cuatro escalones (crítico, alto,
 medio, bajo): el catálogo fija la base y después suma el dato del llamador y el alcance
 (cuántos módulos de la stdlib importan al objetivo), o resta cuando un sink crítico se
-alimenta con datos internos. Son **candidatos**:
+alimenta con datos internos.
+
+**Crítico se reserva para un fallo confirmado del intérprete**: que haga algo incorrecto con
+una entrada válida. Una API peligrosa alcanzable con datos del llamador es la superficie donde
+un fallo se vuelve grave, no el fallo, así que su techo es **alto**. El análisis estático no
+puede confirmar un fallo, de modo que hoy no emite ningún crítico, y el informe lo dice en vez
+de inflar la cuenta. Son **candidatos**:
 la confirmación exige una entrada concreta, y `experiments/verify_extraction.py` muestra
 cómo se pasa de candidato a hecho verificado.
 
