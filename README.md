@@ -16,6 +16,11 @@ módulos, funciones, aristas, sinks), distribución por nivel en cuatro escalone
 y alcance por objetivo, categorías de riesgo y los hallazgos mejor rankeados con su cadena
 completa. Todo sale de `GET /api/overview`, que agrega los objetivos permitidos.
 
+El barrido (hito 0.6) es el que trabaja sin que lo mires: recorre los 21 perfiles o los 221
+módulos de la stdlib, corre sondas y oráculos, y deja `runs/<fecha>/informe.md` con lo de esa
+vuelta y `runs/hallazgos.jsonl` con un registro que no repite lo ya visto. Guarda desde alto
+hacia arriba, porque crítico exige un fallo confirmado. Detalle en `docs/hito-0.6-barrido.md`.
+
 El banco de oráculos (hito 0.5) ataca el punto ciego que el análisis estático no puede ver: el
 parseo equivocado. No busca sinks, compara el intérprete contra la especificación con tres
 familias de prueba: casos con resultado conocido (el esquema oculto tras caracteres de control,

@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+import time
 
 from engine.discovery.explorer import TargetError, explore_stdlib
 from targets.stdlib.profiles import PROFILES, list_profiles
@@ -29,6 +30,18 @@ def main(argv=None):
     o.add_argument("--solo", action="append", help="Solo este oráculo o módulo (repetible)")
     o.add_argument("--out", help="Archivo JSON de salida")
     o.add_argument("--report", help="Informe Markdown en esta ruta")
+    sw = sub.add_parser("sweep", help="Barrido automático: recorre objetivos y guarda lo encontrado")
+    sw.add_argument("--todos", action="store_true",
+                    help="Todos los módulos de la stdlib, no solo los perfiles")
+    sw.add_argument("--solo", action="append", help="Objetivo concreto (repetible)")
+    sw.add_argument("--sin-sondas", action="store_true", help="No ejecutar sondas")
+    sw.add_argument("--sin-oraculos", action="store_true", help="No ejecutar el banco de oráculos")
+    sw.add_argument("--out", default="runs", help="Carpeta de salida (por defecto runs)")
+    sw.add_argument("--desde", default="alto", choices=["bajo", "medio", "alto", "critico"],
+                    help="Nivel mínimo que guarda (por defecto alto)")
+    sw.add_argument("--cada", type=int, default=0, help="Minutos entre vueltas (0 = una sola)")
+    sw.add_argument("--vueltas", type=int, default=1, help="Cuántas vueltas (0 = sin fin)")
+    sw.add_argument("--progreso", action="store_true", help="Mostrar objetivo por objetivo")
     v = sub.add_parser("verify", help="Sondas: confirma o descarta cada candidato (hito 0.4)")
     v.add_argument("target", nargs="?", help="Objetivo (por defecto todos)")
     v.add_argument("--out", help="Archivo JSON de salida")
@@ -172,6 +185,28 @@ def main(argv=None):
             with open(a.report, "w", encoding="utf-8") as f:
                 f.write(render_verify(res) + "\n")
             print(f"informe -> {a.report}", file=sys.stderr)
+        return 0
+    if a.cmd == "sweep":
+        from engine.sweep.runner import barrer
+        from engine.sweep.runner import objetivos as lista_objetivos
+        nombres = lista_objetivos(todos=a.todos, solo=a.solo)
+        vueltas = 0
+        while a.vueltas == 0 or vueltas < a.vueltas:
+            vueltas += 1
+            print(f"--- vuelta {vueltas} · {len(nombres)} objetivos · "
+                  f"{time.strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
+            res = barrer(objetivos=nombres, sondas=not a.sin_sondas,
+                         oraculos=not a.sin_oraculos, dir_salida=a.out, desde=a.desde,
+                         progreso=(lambda m: print(m, flush=True)) if a.progreso else None)
+            r = res["resumen"]
+            print(f"críticos {r['criticos']} · altos {r['altos']} ({r['mecanismos_altos']} mecanismos) "
+                  f"· nuevos {r['nuevos']} · sondas {r['sondas_confirmadas']} confirmadas/"
+                  f"{r['sondas_refutadas']} refutadas · oráculos fallan {r['oraculos_falla']} "
+                  f"· errores {r['con_error']} · {res['duracion_s']} s", flush=True)
+            print(f"informe -> {res['carpeta']}/informe.md", flush=True)
+            if a.vueltas == 0 or vueltas < a.vueltas:
+                print(f"esperando {a.cada} min…", flush=True)
+                time.sleep(a.cada * 60)
         return 0
     if a.cmd == "serve":
         from backend.app import serve
