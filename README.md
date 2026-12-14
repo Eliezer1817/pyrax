@@ -7,10 +7,21 @@ de llamadas, excepciones, stdout y resultado (`schema_version` 0.3). La correlac
 
 ![Panel de métricas](docs/panel-metricas.png)
 
+Cada vista tiene enlace propio (`#metricas`, `#oraculos`, `#dinamica`): el hash manda y los
+clics lo actualizan. La verificación se pinta aparte del resto del panel, con control de
+respuestas viejas al cambiar de pestaña, filtro por objetivo y botón de recálculo.
+
 La pestaña **Análisis estático** es el panel de métricas: volumen analizado (objetivos,
 módulos, funciones, aristas, sinks), distribución por nivel en cuatro escalones, candidatos
 y alcance por objetivo, categorías de riesgo y los hallazgos mejor rankeados con su cadena
 completa. Todo sale de `GET /api/overview`, que agrega los objetivos permitidos.
+
+El banco de oráculos (hito 0.5) ataca el punto ciego que el análisis estático no puede ver: el
+parseo equivocado. No busca sinks, compara el intérprete contra la especificación con tres
+familias de prueba: casos con resultado conocido (el esquema oculto tras caracteres de control,
+el `;` en la consulta, el CRLF en la cabecera), propiedades de ida y vuelta (URL, HTML, CSV,
+shlex, plist, JSON) y comportamiento por versión (`tarfile.data_filter`). Un `falla` es una
+discrepancia para leer, no todavía una vulnerabilidad.
 
 La verificación (hito 0.4) da el paso que faltaba: cada sonda arma la entrada hostil,
 ejecuta el candidato en un directorio temporal y observa una señal concreta. El veredicto es

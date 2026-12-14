@@ -21,6 +21,7 @@ _cache = {}
 _analysis = {}
 _overview = {}
 _verify = {}
+_oraculos = {}
 
 
 def _origin_allowed(headers):
@@ -65,6 +66,13 @@ def route_api(path, query):
         if "data" not in _overview:
             _overview["data"] = overview()
         return _overview["data"]
+    if path == "/api/oracles":
+        from engine.oracles.banco import run as run_oraculos
+        solo = query.get("solo", [""])[0]
+        clave = solo or "todos"
+        if clave not in _oraculos:
+            _oraculos[clave] = run_oraculos(solo=[solo] if solo else None)
+        return _oraculos[clave]
     if path == "/api/verify":
         from engine.dynamic.probes import verify
         target = query.get("target", [""])[0]

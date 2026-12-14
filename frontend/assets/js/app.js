@@ -2,10 +2,10 @@
 const $ = (s) => document.querySelector(s);
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const LEVEL_COLOR = { critico: "var(--red)", alto: "var(--amber)", medio: "var(--blue)", bajo: "var(--mut)" };
-const state = { verify: null, overview: null, target: null, data: null, kids: new Map(), byId: new Map(), open: new Set(), sel: null, q: "", loadedMs: null, log: [], samples: [], lastRun: null };
+const state = { verify: null, oracles: null, verTarget: "", token: 0, overview: null, target: null, data: null, kids: new Map(), byId: new Map(), open: new Set(), sel: null, q: "", loadedMs: null, log: [], samples: [], lastRun: null };
 
 const NAV = ["Inicio", "Explorador", "Análisis Estático", "Análisis Dinámico", "Correlación", "Hallazgos", "Reportes", "Configuración"];
-const TABS = [["Estructura", 0.1], ["Análisis estático", 0.2], ["Traza dinámica", 0.3], ["Correlación", 0.4], ["Evidencias", 0.5]];
+const TABS = [["Estructura", 0.1], ["Análisis estático", 0.2], ["Traza dinámica", 0.3], ["Correlación", 0.4], ["Oráculos", 0.5]];
 const MTABS = ["Monitor de Ejecución", "Consola", "Resultados", "Gráficos"];
 let tab = 0, mtab = 1, nav = 1;
 
@@ -22,6 +22,7 @@ async function api(path, opts) {
 }
 
 function viewOf() {
+  if (tab === 4) return "oracles";
   if (tab === 2 || nav === 3) return "run";
   if (tab === 1 || nav === 2) return "metrics";
   if (tab === 0 && [0, 1].includes(nav)) return "structure";
@@ -70,31 +71,8 @@ async function renderMetrics() {
 
   $("#ch-cats").innerHTML = hbars(Object.entries(o.by_category).map(([k, v]) => ({ l: k, v, c: "var(--cyan)" })));
 
-  if (!state.verify) {
-    $("#ch-verify").innerHTML = `<div class="empty">Ejecutando sondas…</div>`;
-    try { state.verify = await api("/api/verify"); }
-    catch (e) { $("#ch-verify").innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`; }
-  }
-  const v = state.verify;
-  if (v) {
-    const r = v.resumen;
-    $("#ch-verify").innerHTML =
-      `<div class="legend" style="margin-bottom:8px">
-         <span>Python <b>${esc(v.python)}</b></span>
-         <span>sondas <b>${r.sondas}</b></span>
-         <span><i style="background:var(--green)"></i>confirmadas <b>${r.confirmado}</b></span>
-         <span><i style="background:var(--mut)"></i>refutadas <b>${r.refutado}</b></span>
-         <span><i style="background:var(--amber)"></i>sin ejecutar <b>${r["sin ejecutar"]}</b></span>
-       </div>
-       <table class="tbl"><thead><tr><th>objetivo</th><th>sonda</th><th>candidatos</th><th>veredicto</th><th>señal</th></tr></thead><tbody>${
-       v.resultados.map((x) => `<tr>
-         <td>${esc(x.target)}</td>
-         <td class="mono">${esc(x.sonda)}</td>
-         <td>${x.candidatos}</td>
-         <td><span class="pill ${x.veredicto === "confirmado" ? "alto" : x.veredicto === "refutado" ? "bajo" : "medio"}">${esc(x.veredicto)}</span></td>
-         <td>${esc(x.senal)}</td>
-       </tr>`).join("")}</tbody></table>`;
-  }
+  verControls(o);
+  renderVerify();          // se pinta aparte: las sondas tardan y no deben frenar el resto
 
   const maxScore = o.top.length ? o.top[0].score : 1;
   $("#ch-top").innerHTML = `<table class="tbl"><thead><tr><th>nivel</th><th>cadena</th><th>sink</th><th>objetivo</th><th>prioridad</th></tr></thead><tbody>${
@@ -112,21 +90,42 @@ function renderChrome() {
   $("#tabs").innerHTML = TABS.map(([n], i) => `<button class="${i === tab ? "on" : ""}" data-i="${i}">${n}</button>`).join("");
   $("#mtabs").innerHTML = MTABS.map((n, i) => `<button class="${i === mtab ? "on" : ""}" data-i="${i}">${n}</button>`).join("");
   const v = viewOf();
+  state.token++;           // invalida cualquier respuesta en vuelo de la vista anterior
   $("#view-structure").hidden = v !== "structure";
   $("#view-run").hidden = v !== "run";
   $("#view-metrics").hidden = v !== "metrics";
+  $("#view-oracles").hidden = v !== "oracles";
   $("#view-pending").hidden = v !== "pending";
   if (v === "pending") {
     const name = tab !== 0 ? TABS[tab][0] : NAV[nav];
-    const ms = tab !== 0 ? TABS[tab][1] : { 2: 0.2, 4: 0.4, 5: 0.5, 6: 0.6, 7: 0.6 }[nav];
+    const ms = tab !== 0 ? TABS[tab][1] : { 2: 0.2, 4: 0.4, 5: 0.6, 6: 0.7, 7: 0.7 }[nav];
     $("#view-pending").innerHTML = `<h2>${esc(name)}</h2><p>Sin ejecutar. Esta función llega en el hito ${ms}; hasta entonces no se muestran datos.</p>`;
   }
   if (v === "metrics") renderMetrics();
+  if (v === "oracles") renderOracles();
   if (v === "run") { $("#run-target").textContent = state.target || "—"; $("#run-target").className = "mono"; }
 }
-$("#side").onclick = (e) => { const b = e.target.closest("button"); if (b) { nav = +b.dataset.i; tab = nav === 2 ? 1 : nav === 3 ? 2 : nav === 4 ? 3 : 0; renderChrome(); } };
-$("#tabs").onclick = (e) => { const b = e.target.closest("button"); if (b) { tab = +b.dataset.i; if (tab === 0) nav = 1; renderChrome(); } };
-$("#mtabs").onclick = (e) => { const b = e.target.closest("button"); if (b) { mtab = +b.dataset.i; renderChrome(); renderMonitor(); } };
+$("#side").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  nav = +b.dataset.i;
+  tab = nav === 2 ? 1 : nav === 3 ? 2 : nav === 4 ? 3 : 0;
+  renderChrome(); fijarHash();
+};
+$("#tabs").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  tab = +b.dataset.i;
+  if (tab === 0) nav = 1;
+  if (tab === 4) nav = 2;
+  renderChrome(); fijarHash();
+};
+$("#mtabs").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  mtab = +b.dataset.i;
+  renderChrome(); renderMonitor();
+};
 
 function renderMonitor() {
   const el = $("#mbody"), r = state.lastRun;
@@ -138,7 +137,7 @@ function renderMonitor() {
   } else if (mtab === 2) {
     el.innerHTML = r ? `<div class="l">estado: ${esc(r.status)} · ${r.duration_ms} ms · cpu ${r.resource.cpu_ms} ms · rss ${r.resource.max_rss_mb} MB</div><div class="l">resultado: ${esc(r.result ?? "—")}</div><div class="l">stdout: ${esc(r.stdout || "—")}</div>` : `<div>Sin resultados todavía.</div>`;
   } else {
-    el.innerHTML = `<div>Sin ejecutar — los gráficos llegan en el hito 0.4.</div>`;
+    el.innerHTML = `<div>Sin ejecutar — los gráficos del monitor todavía no están implementados.</div>`;
   }
 }
 
@@ -299,9 +298,30 @@ async function load(target) {
   renderStatus();
 }
 
+// --- rutas: cada vista tiene enlace propio y el hash manda ---------------------
+const RUTAS = {
+  estructura: [1, 0], explorador: [0, 0], metricas: [2, 1], dinamica: [3, 2],
+  correlacion: [4, 3], oraculos: [2, 4], hallazgos: [5, 0], reportes: [6, 0],
+  configuracion: [7, 0],
+};
+function rutaActual() {
+  const par = Object.entries(RUTAS).find(([, [n, t]]) => n === nav && t === tab);
+  return par ? par[0] : "estructura";
+}
+function aplicarHash() {
+  const r = RUTAS[String(location.hash || "").replace("#", "")];
+  if (r) { nav = r[0]; tab = r[1]; }
+  return Boolean(r);
+}
+function fijarHash() {
+  const r = "#" + rutaActual();
+  if (location.hash !== r) history.replaceState(null, "", r);
+}
+window.addEventListener("hashchange", () => { aplicarHash(); renderChrome(); });
+
 (async function init() {
-  if (location.hash === "#metricas") { nav = 2; tab = 1; }
-  renderChrome(); renderMonitor(); renderStatus();
+  aplicarHash();
+  renderChrome(); fijarHash(); renderMonitor(); renderStatus();
   try {
     const h = await api("/api/health");
     $("#sysdot").className = "dot ok"; $("#systext").textContent = "Sistema activo";
@@ -313,3 +333,95 @@ async function load(target) {
     $("#target").value = state.target;
   } catch (e) { $("#sysdot").className = "dot err"; $("#systext").textContent = "API no disponible"; }
 })();
+
+// --- verificación: controles, carga aparte y reintento -------------------------
+function verControls(o) {
+  const sel = $("#ver-target");
+  if (sel.dataset.listo) return;
+  sel.dataset.listo = "1";
+  sel.innerHTML = `<option value="">todos los objetivos</option>` +
+    o.targets.map((t) => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("");
+  sel.value = state.verTarget;
+  sel.onchange = () => { state.verTarget = sel.value; renderVerify(true); };
+  $("#ver-refresh").onclick = () => renderVerify(true);
+}
+
+async function renderVerify(force = false) {
+  const tok = state.token;
+  const clave = state.verTarget || "todos";
+  if (!force && state.verify && state.verify.__clave === clave) { pintarVerify(state.verify); return; }
+  $("#ch-verify").innerHTML = `<div class="empty">Ejecutando sondas…</div>`;
+  $("#ver-meta").textContent = "ejecutando";
+  try {
+    const v = await api(`/api/verify${state.verTarget ? `?target=${encodeURIComponent(state.verTarget)}` : ""}`);
+    if (tok !== state.token) return;   // el usuario cambió de vista: no pintes datos viejos
+    v.__clave = clave;
+    state.verify = v;
+    $("#ver-meta").textContent = `${v.python} · ${v.resumen.sondas} sondas`;
+    pintarVerify(v);
+  } catch (e) {
+    if (tok !== state.token) return;
+    $("#ver-meta").textContent = "error";
+    $("#ch-verify").innerHTML =
+      `<div class="empty">No se pudo verificar: ${esc(e.message)} <button data-retry="1">Reintentar</button></div>`;
+    const b = $("#ch-verify").querySelector("button[data-retry]");
+    if (b) b.onclick = () => renderVerify(true);
+  }
+}
+
+function pintarVerify(v) {
+  const r = v.resumen;
+  const col = (x) => x === "confirmado" ? "var(--green)" : x === "refutado" ? "var(--mut)" : "var(--amber)";
+  $("#ch-verify").innerHTML =
+    `<div class="legend" style="margin-bottom:8px">
+       <span>Python <b>${esc(v.python)}</b></span>
+       <span>sondas <b>${r.sondas}</b></span>
+       <span><i style="background:var(--green)"></i>confirmadas <b>${r.confirmado}</b></span>
+       <span><i style="background:var(--mut)"></i>refutadas <b>${r.refutado}</b></span>
+       <span><i style="background:var(--amber)"></i>sin ejecutar <b>${r["sin ejecutar"]}</b></span>
+     </div>
+     <table class="tbl"><thead><tr><th>objetivo</th><th>sonda</th><th>candidatos</th><th>veredicto</th><th>señal</th></tr></thead><tbody>${
+     v.resultados.map((x) => `<tr>
+       <td>${esc(x.target)}</td>
+       <td class="mono">${esc(x.sonda)}</td>
+       <td>${x.candidatos}${x.superficie ? ' <span class="tagd">superficie</span>' : ""}</td>
+       <td><span class="pill ${x.veredicto === "confirmado" ? "alto" : x.veredicto === "refutado" ? "bajo" : "medio"}">${esc(x.veredicto)}</span></td>
+       <td>${esc(x.senal)}</td>
+     </tr>`).join("")}</tbody></table>`;
+}
+
+// --- oráculos -----------------------------------------------------------------
+async function renderOracles() {
+  const tok = state.token;
+  if (!state.oracles) {
+    $("#or-kpis").innerHTML = `<div class="empty">Ejecutando oráculos…</div>`;
+    $("#or-tbl").innerHTML = ""; $("#or-fail").innerHTML = "";
+    try { state.oracles = await api("/api/oracles"); }
+    catch (e) {
+      if (tok === state.token) $("#or-kpis").innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`;
+      return;
+    }
+  }
+  if (tok !== state.token) return;
+  const o = state.oracles, r = o.resumen;
+  const kpi = (v, l, cls = "") => `<div class="kpi ${cls}"><b>${v}</b><span>${l}</span></div>`;
+  $("#or-kpis").innerHTML = kpi(o.python, "intérprete") + kpi(o.resultados.length, "oráculos") +
+    kpi(r.cumple, "cumplen", "ok") + kpi(r.falla, "fallan", r.falla ? "bad" : "") +
+    kpi(r["no aplica"], "no aplican");
+  $("#or-tbl").innerHTML = `<table class="tbl"><thead><tr><th>oráculo</th><th>módulo</th><th>familia</th><th>requisito</th><th>sev.</th><th>veredicto</th><th>observado</th></tr></thead><tbody>${
+    o.resultados.map((x) => `<tr>
+      <td class="mono">${esc(x.id)}</td>
+      <td class="mono">${esc(x.modulo)}</td>
+      <td>${esc(x.familia)}</td>
+      <td>${esc(x.requisito)}</td>
+      <td><span class="pill ${x.severidad}">${esc(x.severidad)}</span></td>
+      <td><span class="pill ${x.veredicto === "cumple" ? "bajo" : x.veredicto === "falla" ? "critico" : "medio"}">${esc(x.veredicto)}</span></td>
+      <td class="mono">${esc(x.observado)}</td>
+    </tr>`).join("")}</tbody></table>`;
+  const fallas = o.resultados.filter((x) => x.veredicto === "falla");
+  $("#or-fail").innerHTML = fallas.length
+    ? fallas.map((x) => `<div class="failbox"><b>${esc(x.id)}</b> <span class="pill ${x.severidad}">${esc(x.severidad)}</span>
+        <p>${esc(x.requisito)}</p><p class="mono">observado: ${esc(x.observado)}</p>
+        <p class="mono">esperado: ${esc(x.esperado)}</p><p class="empty">${esc(x.referencia)}</p></div>`).join("")
+    : `<div class="empty">Ninguna: los ${o.resultados.length} oráculos coinciden con lo esperado en Python ${esc(o.python)}.</div>`;
+}

@@ -46,7 +46,16 @@
         <div class="panel"><h2>Categorías de riesgo</h2><div id="ch-cats"></div></div>
       </div>
       <div class="panel"><h2>Hallazgos mejor rankeados</h2><div id="ch-top"></div></div>
-      <div class="panel"><h2>Verificación · sondas ejecutadas</h2><div id="ch-verify"></div></div>
+      <div class="panel"><h2>Verificación · sondas ejecutadas</h2>
+        <div class="row"><select id="ver-target" aria-label="Objetivo a verificar"></select>
+          <button id="ver-refresh">Recalcular</button><span id="ver-meta" class="empty"></span></div>
+        <div id="ch-verify"></div>
+      </div>
+    </section>
+    <section class="metrics" id="view-oracles" hidden>
+      <div class="kpis" id="or-kpis"></div>
+      <div class="panel"><h2>Veredictos por oráculo</h2><div id="or-tbl"></div></div>
+      <div class="panel"><h2>Discrepancias con la especificación</h2><div id="or-fail"></div></div>
     </section>
     <section class="panel pending" id="view-pending" hidden></section>
     <section class="panel monitor">

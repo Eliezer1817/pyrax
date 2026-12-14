@@ -25,6 +25,10 @@ def main(argv=None):
                     help="Solo candidatos cuyo argumento se deriva de un parámetro de la entrada")
     c = sub.add_parser("criticals", help="Lista los candidatos críticos de todos los objetivos")
     c.add_argument("--report", help="Informe Markdown en esta ruta")
+    o = sub.add_parser("oracles", help="Comportamiento contra la especificación (hito 0.5)")
+    o.add_argument("--solo", action="append", help="Solo este oráculo o módulo (repetible)")
+    o.add_argument("--out", help="Archivo JSON de salida")
+    o.add_argument("--report", help="Informe Markdown en esta ruta")
     v = sub.add_parser("verify", help="Sondas: confirma o descarta cada candidato (hito 0.4)")
     v.add_argument("target", nargs="?", help="Objetivo (por defecto todos)")
     v.add_argument("--out", help="Archivo JSON de salida")
@@ -99,6 +103,24 @@ def main(argv=None):
                               f"{alcance} | {f['note'][:90]} |")
             with open(a.report, "w", encoding="utf-8") as fh:
                 fh.write("\n".join(lineas) + "\n")
+            print(f"informe -> {a.report}", file=sys.stderr)
+        return 0
+    if a.cmd == "oracles":
+        from engine.oracles.banco import render as render_oraculos
+        from engine.oracles.banco import run as run_oraculos
+        res = run_oraculos(solo=a.solo)
+        if a.out:
+            with open(a.out, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(res, ensure_ascii=False, indent=2) + "\n")
+        print(f"Python {res['python']} · {len(res['resultados'])} oráculos · "
+              f"cumplen {res['resumen']['cumple']} · fallan {res['resumen']['falla']} · "
+              f"no aplican {res['resumen']['no aplica']}")
+        for x in res["resultados"]:
+            marca = "  " if x["veredicto"] == "cumple" else ">>"
+            print(f"{marca} {x['id']:<20} {x['veredicto']:<10} {x['observado'][:70]}")
+        if a.report:
+            with open(a.report, "w", encoding="utf-8") as fh:
+                fh.write(render_oraculos(res) + "\n")
             print(f"informe -> {a.report}", file=sys.stderr)
         return 0
     if a.cmd == "verify":

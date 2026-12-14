@@ -85,3 +85,12 @@ pre.out{color:var(--green)}pre.err{border-color:var(--red);color:#ffb3b3}
 .sbar{display:inline-block;width:56px;height:7px;background:#0d2a4a;border-radius:4px;overflow:hidden;vertical-align:middle;margin-right:6px}
 .sbar i{display:block;height:100%}
 .mono{font-family:ui-monospace,monospace}
+/* verificación y oráculos */
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--mut)}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{width:9px;height:9px;border-radius:2px;display:inline-block}
+.tagd{font-size:10px;margin-left:5px;padding:0 5px;border-radius:8px;border:1px solid var(--line);color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.kpi.ok{border-color:var(--green)}.kpi.ok b{color:var(--green)}
+.kpi.bad{border-color:var(--red)}.kpi.bad b{color:var(--red)}
+.failbox{border-left:3px solid var(--red);background:rgba(255,92,92,.06);border-radius:6px;padding:10px 12px;margin-bottom:10px}
+.failbox p{margin:4px 0;font-size:13px}

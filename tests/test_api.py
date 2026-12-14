@@ -140,6 +140,19 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(j["resultados"][0]["veredicto"], "refutado")
         self.assertEqual(self.get("/api/verify?target=sys")[0], 400)
 
+    def test_oracles_endpoint(self):
+        c, b = self.get("/api/oracles")
+        self.assertEqual(c, 200)
+        j = json.loads(b)
+        self.assertEqual(j["schema_version"], "0.5")
+        self.assertTrue(j["resultados"])
+
+    def test_oracles_solo_filter(self):
+        c, b = self.get("/api/oracles?solo=html")
+        self.assertEqual(c, 200)
+        j = json.loads(b)
+        self.assertTrue(all(x["modulo"] == "html" for x in j["resultados"]))
+
     def test_index_served(self):
         self.assertEqual(self.get("/")[0], 200)
 
