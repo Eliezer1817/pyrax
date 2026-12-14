@@ -99,6 +99,15 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(json.loads(b)["samples"])
         self.assertEqual(self.get("/api/samples?target=sys")[0], 400)
 
+    def test_analyze_endpoint(self):
+        c, b = self.get("/api/analyze?target=pathlib")
+        self.assertEqual(c, 200)
+        j = json.loads(b)
+        self.assertEqual(j["schema_version"], "0.2")
+        self.assertGreater(j["stats"]["functions"], 50)
+        self.assertEqual(self.get("/api/analyze?target=sys")[0], 400)
+        self.assertEqual(self.get("/api/analyze?target=../x")[0], 400)
+
     def test_index_served(self):
         self.assertEqual(self.get("/")[0], 200)
 

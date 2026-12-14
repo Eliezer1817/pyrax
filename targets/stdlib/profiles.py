@@ -7,6 +7,7 @@ PROFILES = {
     "json": "Serialización, deserialización y validación.",
     "zipfile": "Procesamiento de archivos comprimidos y rutas de extracción.",
     "tarfile": "Procesamiento de archivos comprimidos y rutas de extracción.",
+    "shutil": "Copias, empaquetado y extracción de archivos comprimidos.",
     "subprocess": "Creación de procesos y manejo de argumentos.",
     "asyncio": "Concurrencia, cancelación, estado y orden de eventos.",
 }

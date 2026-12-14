@@ -1,15 +1,21 @@
 # PYRAX · Python Runtime & Analysis eXplorer
 
-Estado: **hitos 0.1 (explorador) y 0.3 (ejecución)**. Descubre módulos y símbolos de la biblioteca
+Estado: **hitos 0.1 (explorador), 0.2 (análisis estático) y 0.3 (ejecución)**. Descubre módulos y símbolos de la biblioteca
 estándar leyendo el fuente con `ast` (nunca importa el objetivo en el proceso del servidor), emite JSON
 estable (`schema_version` 0.1), y ejecuta código del usuario en un subproceso aislado capturando la traza
-de llamadas, excepciones, stdout y resultado (`schema_version` 0.3). El análisis estático (0.2), la
-correlación (0.4) y la verificación aparecen como «sin ejecutar».
+de llamadas, excepciones, stdout y resultado (`schema_version` 0.3). La correlación (0.4) y la verificación aparecen como «sin ejecutar».
+
+El análisis estático (hito 0.2) arma el grafo de llamadas del módulo y calcula qué
+funciones públicas alcanzan un sink peligroso (eval, shell, deserialización, extracción de
+archivos, permisos, cripto débil), con la cadena completa y su línea. Son **candidatos**:
+la confirmación exige una entrada concreta, y `experiments/verify_extraction.py` muestra
+cómo se pasa de candidato a hecho verificado.
 
 ## Uso
 ```
 python main.py targets
 python main.py explore pathlib --out pathlib.json
+python main.py analyze tarfile --out tarfile.json --report tarfile.md   # hito 0.2
 python main.py serve            # http://127.0.0.1:8000  (PYRAX_HOST / PYRAX_PORT)
 python -m unittest discover -s tests -t .
 ```

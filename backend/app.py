@@ -12,11 +12,13 @@ from urllib.parse import parse_qs, urlparse
 
 from engine.discovery.explorer import PYRAX_VERSION, TargetError, explore_stdlib, read_source
 from engine.dynamic.runner import RunError, run_code
+from engine.static.analyzer import analyze
 from targets.stdlib.samples import samples_for
 from targets.stdlib.profiles import PROFILES, list_profiles
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 _cache = {}
+_analysis = {}
 
 
 def _origin_allowed(headers):
@@ -50,6 +52,13 @@ def route_api(path, query):
         return {"targets": list_profiles()}
     if path == "/api/explore":
         return get_result(query.get("target", [""])[0])
+    if path == "/api/analyze":
+        target = query.get("target", [""])[0]
+        if target not in PROFILES:
+            raise TargetError(f"Objetivo no permitido: {target!r}")
+        if target not in _analysis:
+            _analysis[target] = analyze(target)
+        return _analysis[target]
     if path == "/api/samples":
         target = query.get("target", [""])[0]
         if target not in PROFILES:

@@ -16,6 +16,11 @@ def main(argv=None):
     e.add_argument("target")
     e.add_argument("--out", help="Archivo de salida (por defecto stdout)")
     e.add_argument("--compact", action="store_true")
+    an = sub.add_parser("analyze", help="Grafo de llamadas y alcanzabilidad a sinks (hito 0.2)")
+    an.add_argument("target")
+    an.add_argument("--out", help="Archivo de salida (por defecto stdout)")
+    an.add_argument("--compact", action="store_true")
+    an.add_argument("--report", help="Escribe además un informe Markdown en esta ruta")
     s = sub.add_parser("serve", help="Inicia la API local y la interfaz web")
     s.add_argument("--host", default=None)
     s.add_argument("--port", type=int, default=None)
@@ -41,6 +46,24 @@ def main(argv=None):
             print(f"{result['stats']['symbols']} símbolos -> {a.out}", file=sys.stderr)
         else:
             print(text)
+        return 0
+    if a.cmd == "analyze":
+        if a.target not in PROFILES:
+            print(f"Objetivo no permitido: {a.target}. Use 'targets'.", file=sys.stderr)
+            return 2
+        from engine.static.analyzer import analyze, render_report
+        result = analyze(a.target)
+        text = json.dumps(result, ensure_ascii=False, indent=None if a.compact else 2)
+        if a.out:
+            with open(a.out, "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+            print(f"{result['stats']['findings']} candidatos -> {a.out}", file=sys.stderr)
+        else:
+            print(text)
+        if a.report:
+            with open(a.report, "w", encoding="utf-8") as f:
+                f.write(render_report([result]) + "\n")
+            print(f"informe -> {a.report}", file=sys.stderr)
         return 0
     if a.cmd == "serve":
         from backend.app import serve
