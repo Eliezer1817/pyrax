@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from engine.discovery.explorer import explore
-from engine.static.analyzer import analyze, analyze_result, render_report
+from engine.static.analyzer import LEVELS, analyze, analyze_result, render_report
 
 FIX = Path(__file__).resolve().parent.parent / "experiments" / "fixtures"
 
@@ -24,7 +24,7 @@ class SinkFixtureTests(unittest.TestCase):
         f = next(x for x in self.by_entry["sink_pkg.public_entry"] if x["sink"] == "eval")
         self.assertEqual(f["depth"], 1)
         self.assertEqual(f["path"], ["sink_pkg.public_entry", "sink_pkg._inner"])
-        self.assertEqual(f["severity"], "alta")
+        self.assertEqual(f["severity"], "critico")
         self.assertEqual(f["category"], "ejecucion")
 
     def test_direct_sink_is_found(self):
@@ -41,7 +41,7 @@ class SinkFixtureTests(unittest.TestCase):
     def test_shell_severity_depends_on_shell_kwarg(self):
         f = self.by_entry["sink_pkg.public_shell"][0]
         self.assertEqual(f["sink"], "subprocess.run")
-        self.assertEqual(f["severity"], "baja")
+        self.assertEqual(f["severity"], "medio")
         self.assertIn("shell=True", f["note"])
 
     def test_clean_function_has_no_findings(self):
@@ -50,9 +50,29 @@ class SinkFixtureTests(unittest.TestCase):
     def test_schema_and_stats(self):
         self.assertEqual(self.r["schema_version"], "0.2")
         self.assertEqual(self.r["stats"]["findings"], len(self.r["findings"]))
-        self.assertEqual(self.r["stats"]["by_severity"], {"alta": 3, "media": 1, "baja": 1})
+        self.assertEqual(self.r["stats"]["by_severity"],
+                         {"critico": 2, "alto": 2, "medio": 1, "bajo": 0})
         self.assertEqual(self.r["stats"]["tainted"], 4)
         self.assertTrue(self.r["limitations"])
+
+    def test_four_levels(self):
+        self.assertEqual(LEVELS, ["bajo", "medio", "alto", "critico"])
+        niveles = {f["severity"] for f in self.r["findings"]}
+        self.assertTrue(niveles <= set(LEVELS))
+        self.assertIn("critico", niveles)
+
+    def test_critical_needs_caller_data(self):
+        """El mismo eval: critico si lo alimenta el llamador, alto si es una constante."""
+        f = {x["entry"]: x for x in self.r["findings"]}
+        self.assertEqual(f["sink_pkg.Handler.handle"]["severity"], "critico")
+        self.assertEqual(f["sink_pkg.public_constante"]["severity"], "alto")
+        self.assertEqual(f["sink_pkg.public_constante"]["base_severity"], "critico")
+        self.assertIn("datos internos", f["sink_pkg.public_constante"]["rubric"])
+
+    def test_rubric_explains_the_level(self):
+        f = self.by_entry["sink_pkg.public_entry"][0]
+        self.assertIn("llamador", f["rubric"])
+        self.assertEqual(f["severity"], "critico")
 
     def test_taint_separates_caller_data_from_constants(self):
         """El mismo sink cambia de prioridad según si el argumento viene del llamador."""
@@ -86,6 +106,27 @@ class SinkFixtureTests(unittest.TestCase):
         self.assertTrue(all(f["tainted"] for f in only))
 
 
+class ReachTests(unittest.TestCase):
+    """El alcance mide cuántos módulos de la stdlib importan al objetivo."""
+
+    def test_os_is_widely_used(self):
+        r = analyze("os")
+        self.assertEqual(r["stats"]["reach"]["level"], "extendido")
+        self.assertGreater(r["stats"]["reach"]["importers"], 100)
+
+    def test_niche_module(self):
+        r = analyze("tarfile")
+        self.assertEqual(r["stats"]["reach"]["level"], "nicho")
+
+    def test_os_popen_is_critical(self):
+        r = analyze("os")
+        f = r["findings"][0]
+        self.assertEqual(f["sink"], "subprocess.Popen")
+        self.assertEqual(f["severity"], "critico")
+        self.assertEqual(f["score"], 12.0)
+        self.assertIn("alcance extendido", f["rubric"])
+
+
 class StdlibAnalysisTests(unittest.TestCase):
     def test_pathlib_and_tarfile(self):
         r = analyze("pathlib")
@@ -94,12 +135,15 @@ class StdlibAnalysisTests(unittest.TestCase):
         self.assertGreater(r["stats"]["edges"], 50)
         entries = {f["entry"] for f in r["findings"]}
         self.assertIn("pathlib.Path.chmod", entries)
+        self.assertEqual(set(r["stats"]["by_severity"]), set(LEVELS))
 
     def test_render_report(self):
         md = render_report([analyze("pathlib")])
         self.assertIn("# PYRAX · informe estático", md)
         self.assertIn("| `pathlib` |", md)
         self.assertIn("No son vulnerabilidades", md)
+        self.assertIn("| **critico** |", md)
+        self.assertIn("alcance", md)
 
 
 class AnalyzerCliTests(unittest.TestCase):

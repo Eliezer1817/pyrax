@@ -9,6 +9,7 @@ confirmación exige una entrada concreta que los dispare (hito 0.4/0.5).
 """
 import ast
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 from engine.discovery.explorer import PYRAX_VERSION, explore_stdlib, stdlib_root
@@ -18,40 +19,45 @@ MAX_DEPTH = 5
 
 #: dotted name -> (categoría, severidad base, por qué importa)
 SINKS = {
-    "eval": ("ejecucion", "alta", "eval() ejecuta código arbitrario si el argumento no es de confianza"),
-    "exec": ("ejecucion", "alta", "exec() ejecuta código arbitrario si el argumento no es de confianza"),
-    "compile": ("ejecucion", "media", "compile() prepara código para ejecutarse; el riesgo aparece al ejecutarlo"),
-    "__import__": ("ejecucion", "media", "import dinámico: el nombre del módulo puede venir de afuera"),
-    "os.system": ("shell", "alta", "pasa la cadena a /bin/sh; sin escapado es inyección de comandos"),
-    "os.popen": ("shell", "alta", "pasa la cadena a /bin/sh; sin escapado es inyección de comandos"),
-    "os.exec": ("shell", "alta", "os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria"),
-    "os.spawn": ("shell", "alta", "os.spawn* lanza un programa con argumentos externos"),
-    "subprocess.run": ("shell", "media", "riesgo alto solo con shell=True o con argv armado a mano"),
-    "subprocess.call": ("shell", "media", "riesgo alto solo con shell=True o con argv armado a mano"),
-    "subprocess.check_output": ("shell", "media", "riesgo alto solo con shell=True o con argv armado a mano"),
-    "subprocess.check_call": ("shell", "media", "riesgo alto solo con shell=True o con argv armado a mano"),
-    "subprocess.Popen": ("shell", "media", "riesgo alto solo con shell=True o con argv armado a mano"),
-    "pickle.loads": ("deserializacion", "alta", "deserializar datos no confiables ejecuta código arbitrario"),
-    "pickle.load": ("deserializacion", "alta", "deserializar datos no confiables ejecuta código arbitrario"),
-    "marshal.loads": ("deserializacion", "alta", "marshal no valida: no apto para datos no confiables"),
-    "tarfile.extractall": ("rutas", "alta", "CVE-2007-4559: sin filter='data' un ../ escapa del destino"),
-    "tarfile.extract": ("rutas", "alta", "CVE-2007-4559: sin filter='data' un ../ escapa del destino"),
-    "zipfile.extractall": ("rutas", "baja", "zipfile descarta los componentes '..' y la unidad (verificado): el traversal relativo no prospera; el riesgo es sobrescribir archivos dentro del destino"),
-    "zipfile.extract": ("rutas", "baja", "zipfile descarta los componentes '..' y la unidad (verificado): el traversal relativo no prospera"),
-    "shutil.unpack_archive": ("rutas", "baja", "delega en tarfile/zipfile: tarfile valida rutas desde 3.14 y zipfile descarta '..'"),
-    "tempfile.mktemp": ("carrera", "media", "TOCTOU: entre el nombre y el uso otro proceso puede crear el archivo"),
-    "random.random": ("cripto", "media", "Mersenne Twister no es criptográficamente seguro"),
-    "random.randint": ("cripto", "media", "Mersenne Twister no es criptográficamente seguro"),
-    "random.choice": ("cripto", "media", "Mersenne Twister no es criptográficamente seguro"),
-    "hashlib.md5": ("cripto", "media", "MD5 está roto para firmas y colisiones"),
-    "hashlib.sha1": ("cripto", "media", "SHA-1 está roto para firmas y colisiones"),
-    "os.remove": ("destructivo", "media", "borra un archivo: con una ruta de afuera destruye datos ajenos al módulo"),
-    "os.unlink": ("destructivo", "media", "borra un archivo: con una ruta de afuera destruye datos ajenos al módulo"),
-    "os.rmdir": ("destructivo", "media", "borra un directorio con una ruta que puede venir de afuera"),
-    "os.truncate": ("destructivo", "media", "trunca un archivo a la longitud indicada, sin preguntar"),
-    "shutil.rmtree": ("destructivo", "alta", "borra un árbol completo: un .. o un enlace simbólico destruye fuera del destino"),
-    "os.chmod": ("permisos", "baja", "permisos amplios sobre archivos compartidos"),
-    "os.chown": ("permisos", "baja", "cambio de dueño sobre archivos compartidos"),
+    # --- ejecución de código: control total del proceso ---
+    "eval": ("ejecucion", "critico", "eval() ejecuta código arbitrario si el argumento no es de confianza"),
+    "exec": ("ejecucion", "critico", "exec() ejecuta código arbitrario si el argumento no es de confianza"),
+    "compile": ("ejecucion", "alto", "compile() prepara código para ejecutarse; el riesgo aparece al ejecutarlo"),
+    "__import__": ("ejecucion", "medio", "import dinámico: el nombre del módulo puede venir de afuera"),
+    "os.system": ("shell", "critico", "pasa la cadena a /bin/sh; sin escapado es inyección de comandos"),
+    "os.popen": ("shell", "critico", "pasa la cadena a /bin/sh con shell=True; verificado que ejecuta el segundo comando"),
+    "os.exec": ("shell", "critico", "os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria"),
+    "os.spawn": ("shell", "critico", "os.spawn* lanza un programa con argumentos externos"),
+    "subprocess.run": ("shell", "alto", "riesgo alto solo con shell=True o con argv armado a mano"),
+    "subprocess.call": ("shell", "alto", "riesgo alto solo con shell=True o con argv armado a mano"),
+    "subprocess.check_output": ("shell", "alto", "riesgo alto solo con shell=True o con argv armado a mano"),
+    "subprocess.check_call": ("shell", "alto", "riesgo alto solo con shell=True o con argv armado a mano"),
+    "subprocess.Popen": ("shell", "alto", "riesgo alto solo con shell=True o con argv armado a mano"),
+    # --- deserialización: ejecución de código al leer datos ---
+    "pickle.loads": ("deserializacion", "critico", "deserializar datos no confiables ejecuta código arbitrario"),
+    "pickle.load": ("deserializacion", "critico", "deserializar datos no confiables ejecuta código arbitrario"),
+    "marshal.loads": ("deserializacion", "critico", "marshal no valida: no apto para datos no confiables"),
+    # --- escritura fuera del destino ---
+    "tarfile.extractall": ("rutas", "alto", "CVE-2007-4559: sin filter='data' un ../ escapa del destino"),
+    "tarfile.extract": ("rutas", "alto", "CVE-2007-4559: sin filter='data' un ../ escapa del destino"),
+    "zipfile.extractall": ("rutas", "bajo", "zipfile descarta los componentes '..' y la unidad (verificado): el traversal relativo no prospera"),
+    "zipfile.extract": ("rutas", "bajo", "zipfile descarta los componentes '..' y la unidad (verificado): el traversal relativo no prospera"),
+    "shutil.unpack_archive": ("rutas", "bajo", "delega en tarfile/zipfile: tarfile valida rutas desde 3.14 y zipfile descarta '..'"),
+    # --- destrucción de datos ---
+    "os.remove": ("destructivo", "medio", "borra un archivo: con una ruta de afuera destruye datos ajenos al módulo"),
+    "os.unlink": ("destructivo", "medio", "borra un archivo: con una ruta de afuera destruye datos ajenos al módulo"),
+    "os.rmdir": ("destructivo", "medio", "borra un directorio con una ruta que puede venir de afuera"),
+    "os.truncate": ("destructivo", "medio", "trunca un archivo a la longitud indicada, sin preguntar"),
+    "shutil.rmtree": ("destructivo", "alto", "borra un árbol completo: un .. o un enlace simbólico destruye fuera del destino"),
+    # --- permisos y cripto ---
+    "os.chmod": ("permisos", "bajo", "permisos amplios sobre archivos compartidos"),
+    "os.chown": ("permisos", "bajo", "cambio de dueño sobre archivos compartidos"),
+    "tempfile.mktemp": ("carrera", "medio", "TOCTOU: entre el nombre y el uso otro proceso puede crear el archivo"),
+    "random.random": ("cripto", "medio", "Mersenne Twister no es criptográficamente seguro"),
+    "random.randint": ("cripto", "medio", "Mersenne Twister no es criptográficamente seguro"),
+    "random.choice": ("cripto", "medio", "Mersenne Twister no es criptográficamente seguro"),
+    "hashlib.md5": ("cripto", "medio", "MD5 está roto para firmas y colisiones"),
+    "hashlib.sha1": ("cripto", "medio", "SHA-1 está roto para firmas y colisiones"),
 }
 
 PREFIX_SINKS = {
@@ -69,7 +75,12 @@ TAR_SINKS = {"tarfile.extractall", "tarfile.extract", "shutil.unpack_archive"}
 SHELL_KW_SINKS = {"subprocess.run", "subprocess.call", "subprocess.check_output",
                   "subprocess.check_call", "subprocess.Popen"}
 
-SEVERITY_ORDER = {"alta": 3, "media": 2, "baja": 1}
+#: escala de cuatro niveles, de menor a mayor
+LEVELS = ["bajo", "medio", "alto", "critico"]
+
+#: cuántos módulos de la stdlib importan al objetivo -> qué tan lejos llega un fallo suyo
+REACH_LEVELS = [(30, "extendido"), (5, "común"), (0, "nicho")]
+REACH_WEIGHT = {"nicho": 1.0, "común": 1.25, "extendido": 1.5}
 
 LIMITATIONS = [
     "La resolución de llamadas es por nombre, no por tipo: una llamada a un método homónimo "
@@ -112,6 +123,55 @@ def _collect_calls(node, out):
         _collect_calls(child, out)
 
 
+@lru_cache(maxsize=32)
+def _importers(target, root_str):
+    """Cuántos módulos de la biblioteca estándar importan al objetivo."""
+    root = Path(root_str)
+    count = 0
+    patrones = (f"import {target}", f"from {target}")
+    for path in root.rglob("*.py"):
+        if {"site-packages", "dist-packages"} & set(path.parts):
+            continue
+        try:
+            src = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if any(p in src for p in patrones):
+            count += 1
+    return count
+
+
+def _reach(target, root):
+    """(número de importadores, etiqueta de alcance)."""
+    n = _importers(target, str(root))
+    for umbral, etiqueta in REACH_LEVELS:
+        if n >= umbral:
+            return n, etiqueta
+    return n, "nicho"
+
+
+def _escalate(level, steps):
+    i = LEVELS.index(level) + steps
+    return LEVELS[max(0, min(len(LEVELS) - 1, i))]
+
+
+def _classify(base, tainted, reach_label):
+    """Los cuatro niveles, con el motivo escrito."""
+    steps, razones = 0, []
+    if tainted:
+        steps += 1
+        razones.append("+1 el argumento viene del llamador")
+    else:
+        razones.append("sin dato del llamador")
+    if reach_label == "extendido":
+        steps += 1
+        razones.append("+1 alcance extendido")
+    if base == "critico" and not tainted:
+        steps -= 1
+        razones.append("-1 sink crítico alimentado con datos internos")
+    return _escalate(base, steps), "; ".join(razones)
+
+
 def _param_names(node):
     """Nombres de todos los parámetros de una función."""
     a = node.args
@@ -133,10 +193,10 @@ def _derives_from(node, names):
     return False
 
 
-def _score(severity, tainted, depth):
-    """Prioridad: severidad, si el dato viene del llamador, y qué tan cerca está el sink."""
-    base = SEVERITY_ORDER[severity] * (2 if tainted else 1)
-    return round(base / (1 + 0.5 * depth), 2)
+def _score(severity, tainted, depth, reach_label="nicho"):
+    """Prioridad: nivel, dato del llamador, alcance del módulo y distancia al sink."""
+    base = LEVELS.index(severity) + 1
+    return round(base * (2 if tainted else 1) * REACH_WEIGHT[reach_label] / (1 + 0.5 * depth), 2)
 
 
 def _aliases(tree):
@@ -161,11 +221,11 @@ def _aliases(tree):
 def _tar_severity(call):
     """Severidad de una extracción según el filtro explícito y el intérprete que corre PYRAX."""
     if any(k.arg == "filter" for k in call.keywords):
-        return "baja", "filtro explícito: la validación de rutas depende de ese filtro"
+        return "bajo", "filtro explícito: la validación de rutas depende de ese filtro"
     if sys.version_info >= (3, 14):
-        return "media", ("sin filter=: este intérprete (3.14+) aplica data_filter por defecto, "
+        return "medio", ("sin filter=: este intérprete (3.14+) aplica data_filter por defecto, "
                          "así que un ../ se rechaza; el riesgo depende del llamador")
-    return "alta", (f"sin filter=: en este intérprete ({sys.version_info.major}.{sys.version_info.minor}) "
+    return "alto", (f"sin filter=: en este intérprete ({sys.version_info.major}.{sys.version_info.minor}) "
                     "el filtro por defecto es fully_trusted, así que un ../ escapa del destino "
                     "(mecanismo de CVE-2007-4559)")
 
@@ -188,17 +248,17 @@ def _sink_of(dotted, call):
     if key in TAR_SINKS and not uncertain:
         severity, note = _tar_severity(call)
     elif uncertain:
-        severity = "baja" if any(k.arg == "filter" for k in call.keywords) else "media"
+        severity = "bajo" if any(k.arg == "filter" for k in call.keywords) else "medio"
         note = ("atribuido por nombre de método: si el objeto es tarfile y no se pasa filter=, "
                 "un ../ escapa en <3.14 (verificado con experiments/verify_extraction.py); "
                 "si es zipfile, descarta los componentes '..'")
     if dotted in SHELL_KW_SINKS:
         shell = next((k.value for k in call.keywords if k.arg == "shell"), None)
         if isinstance(shell, ast.Constant) and shell.value is True:
-            severity = "alta"
+            severity = "critico"
             note = "shell=True con argumentos externos es inyección de comandos"
         else:
-            severity = "baja"
+            severity = "bajo"
             note = "sin shell=True el riesgo baja: requiere argv armado con entrada externa"
     return dotted, category, severity, note
 
@@ -281,6 +341,7 @@ def analyze(name: str):
 def analyze_result(result: dict, root: Path):
     """Igual que analyze(), pero sobre un resultado del explorador y su raíz."""
     name = result["target"]["name"]
+    n_importers, reach_label = _reach(name, root)
     facts, parse_errors = [], []
     for mod in result["modules"]:
         if mod["parse_error"]:
@@ -317,13 +378,15 @@ def analyze_result(result: dict, root: Path):
                 continue
             for sink in sinks_by_func.get(current, []):
                 t = bool(tainted and sink["tainted"])
+                nivel, motivo = _classify(sink["severity"], t, reach_label)
                 findings.append({
                     "entry": entry, "entry_line": f.funcs[entry]["line"],
                     "sink": sink["sink"], "sink_line": sink["line"],
-                    "category": sink["category"], "severity": sink["severity"],
+                    "category": sink["category"], "severity": nivel,
+                    "base_severity": sink["severity"], "rubric": motivo,
                     "note": sink["note"], "depth": len(path) - 1, "path": list(path),
                     "file": sources[current].rel, "tainted": t,
-                    "score": _score(sink["severity"], t, len(path) - 1),
+                    "score": _score(nivel, t, len(path) - 1, reach_label),
                 })
             for target, _line, edge_tainted in graph.get(current, []):
                 state = (target, bool(tainted and edge_tainted))
@@ -331,10 +394,10 @@ def analyze_result(result: dict, root: Path):
                     seen.add(state)
                     queue.append((target, path + [target], state[1]))
 
-    findings.sort(key=lambda x: (-x["score"], -SEVERITY_ORDER[x["severity"]], x["depth"], x["entry"], x["sink"]))
-    by_sev = {}
+    findings.sort(key=lambda x: (-x["score"], -LEVELS.index(x["severity"]), x["depth"], x["entry"], x["sink"]))
+    by_sev = {nivel: 0 for nivel in reversed(LEVELS)}
     for x in findings:
-        by_sev[x["severity"]] = by_sev.get(x["severity"], 0) + 1
+        by_sev[x["severity"]] += 1
     by_cat = {}
     for x in findings:
         by_cat[x["category"]] = by_cat.get(x["category"], 0) + 1
@@ -346,8 +409,9 @@ def analyze_result(result: dict, root: Path):
         "target": name,
         "stats": {"functions": len(sources), "edges": sum(len(v) for v in graph.values()),
                   "sinks": sum(len(v) for v in sinks_by_func.values()), "findings": len(findings),
-                  "by_severity": dict(sorted(by_sev.items())), "by_category": dict(sorted(by_cat.items())),
-                  "tainted": tainted, "top_score": findings[0]["score"] if findings else 0},
+                  "by_severity": by_sev, "by_category": dict(sorted(by_cat.items())),
+                  "tainted": tainted, "top_score": findings[0]["score"] if findings else 0,
+                  "reach": {"importers": n_importers, "level": reach_label}},
         "findings": findings,
         "sinks": [dict(s, file=f.rel) for f in facts for s in f.sinks],
         "call_graph": [{"caller": c["caller"], "callee": t, "line": line}
@@ -362,19 +426,28 @@ def render_report(results, title="PYRAX · informe estático"):
     out = [f"# {title}", "",
            "Candidatos detectados por alcanzabilidad estática, ordenados por prioridad. "
            "**No son vulnerabilidades confirmadas**: falta la entrada concreta que dispare cada cadena.",
-           "", "`dato` = el argumento del sink se deriva de un parámetro de la entrada pública, "
-           "así que el llamador lo controla. Sin esa marca, el sink se llama con datos internos.", ""]
-    total = {}
+           "", "Escala de cuatro niveles. `base` es la gravedad del sink en el catálogo; el nivel "
+           "final suma el dato del llamador y el alcance del módulo (cuántos módulos de la stdlib lo "
+           "importan), y resta cuando un sink crítico se alimenta con datos internos.",
+           "", "| nivel | cuándo |", "|---|---|",
+           "| **critico** | ejecución de código, shell o deserialización alcanzable con datos del llamador, "
+           "o cualquier sink que sume alcance extendido |",
+           "| **alto** | escritura fuera del destino, borrado de árboles, o un sink crítico sin datos del llamador |",
+           "| **medio** | destrucción de un archivo, carrera de tiempo, cripto débil, con datos del llamador |",
+           "| **bajo** | sinks con datos internos, permisos, o formatos que ya validan rutas |", ""]
+    total = {nivel: 0 for nivel in reversed(LEVELS)}
     for r in results:
         for k, v in r["stats"]["by_severity"].items():
             total[k] = total.get(k, 0) + v
-    out += ["| objetivo | funciones | aristas | sinks | candidatos | con dato del llamador |",
-            "|---|---|---|---|---|---|"]
+    out += ["| objetivo | alcance | funciones | sinks | candidatos | con dato | critico | alto | medio | bajo |",
+            "|---|---|---|---|---|---|---|---|---|---|"]
     for r in results:
         s = r["stats"]
-        out.append(f"| `{r['target']}` | {s['functions']} | {s['edges']} | {s['sinks']} | "
-                   f"{s['findings']} | {s['tainted']} |")
-    out += ["", f"Totales por severidad: " + ", ".join(f"{k} {v}" for k, v in sorted(total.items())) or "sin candidatos", ""]
+        b = s["by_severity"]
+        out.append(f"| `{r['target']}` | {s['reach']['level']} ({s['reach']['importers']}) | "
+                   f"{s['functions']} | {s['sinks']} | {s['findings']} | {s['tainted']} | "
+                   f"{b['critico']} | {b['alto']} | {b['medio']} | {b['bajo']} |")
+    out += ["", "Totales: " + ", ".join(f"{k} {v}" for k, v in total.items()), ""]
     for r in results:
         out += [f"## `{r['target']}`", ""]
         if not r["findings"]:
@@ -383,11 +456,12 @@ def render_report(results, title="PYRAX · informe estático"):
         for f in r["findings"][:40]:
             chain = " → ".join(p.rsplit(".", 1)[-1] for p in f["path"])
             marca = " · **dato del llamador**" if f["tainted"] else ""
-            out.append(f"- **[{f['severity']}] {f['category']}** · prioridad {f['score']} · "
+            out.append(f"- **[{f['severity'].upper()}] {f['category']}** · prioridad {f['score']} · "
                        f"`{f['entry']}` ({f['file']}:{f['entry_line']}) → `{f['sink']}` "
                        f"({f['file']}:{f['sink_line']}) · profundidad {f['depth']}{marca}")
             out.append(f"  - cadena: `{chain}`")
             out.append(f"  - {f['note']}")
+            out.append(f"  - nivel: base {f['base_severity']} → {f['severity']} ({f['rubric']})")
         if len(r["findings"]) > 40:
             out.append(f"- … y {len(r['findings']) - 40} candidatos más en el JSON")
         out.append("")

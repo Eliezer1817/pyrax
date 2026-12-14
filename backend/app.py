@@ -82,6 +82,23 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _drain(self):
+        """Descarta el cuerpo pendiente antes de responder: si no, el cliente recibe RST."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if 0 < length <= 64 * 1024:
+            try:
+                self.rfile.read(length)
+            except OSError:
+                pass
+        self.close_connection = True
+
+    def _reject(self, code, msg):
+        self._drain()
+        return self._json(code, {"error": msg})
+
     def do_GET(self):
         u = urlparse(self.path)
         if u.path.startswith("/api/"):
@@ -107,18 +124,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not _origin_allowed(self.headers):
-            return self._json(403, {"error": "Origen no permitido"})
+            return self._reject(403, "Origen no permitido")
         ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         if ctype != "application/json":
-            return self._json(415, {"error": "Content-Type debe ser application/json"})
+            return self._reject(415, "Content-Type debe ser application/json")
         if urlparse(self.path).path != "/api/run":
-            return self._json(404, {"error": "No encontrado"})
+            return self._reject(404, "No encontrado")
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = 0
         if length <= 0 or length > 64 * 1024:
-            return self._json(400, {"error": "Cuerpo inválido"})
+            return self._reject(400, "Cuerpo inválido")
         try:
             body = json.loads(self.rfile.read(length))
             out = run_code(body.get("target", ""), body.get("code", ""), body.get("timeout", 5))

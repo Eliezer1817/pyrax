@@ -108,6 +108,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.get("/api/analyze?target=sys")[0], 400)
         self.assertEqual(self.get("/api/analyze?target=../x")[0], 400)
 
+    def test_rejection_drains_body(self):
+        """Responder 403 sin leer el cuerpo hacía que el cliente recibiera RST."""
+        req = urllib.request.Request(
+            self.base + "/api/run", data=b'{"target":"json","code":"1"}', method="POST",
+            headers={"Content-Type": "text/plain", "Origin": "https://evil.example"})
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            urllib.request.urlopen(req)
+        self.assertEqual(cm.exception.code, 403)
+        self.assertIn("Origen", json.loads(cm.exception.read())["error"])
+
     def test_index_served(self):
         self.assertEqual(self.get("/")[0], 200)
 
