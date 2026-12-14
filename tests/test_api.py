@@ -131,6 +131,15 @@ class ApiTests(unittest.TestCase):
         scores = [f["score"] for f in j["top"]]
         self.assertEqual(scores, sorted(scores, reverse=True))
 
+    def test_verify_endpoint(self):
+        c, b = self.get("/api/verify?target=zipfile")
+        self.assertEqual(c, 200)
+        j = json.loads(b)
+        self.assertEqual(j["schema_version"], "0.4")
+        self.assertEqual([x["target"] for x in j["resultados"]], ["zipfile"])
+        self.assertEqual(j["resultados"][0]["veredicto"], "refutado")
+        self.assertEqual(self.get("/api/verify?target=sys")[0], 400)
+
     def test_index_served(self):
         self.assertEqual(self.get("/")[0], 200)
 

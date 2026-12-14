@@ -120,8 +120,7 @@ class ReachTests(unittest.TestCase):
 
     def test_os_popen_is_critical(self):
         r = analyze("os")
-        f = r["findings"][0]
-        self.assertEqual(f["sink"], "subprocess.Popen")
+        f = next(x for x in r["findings"] if x["sink"] == "subprocess.Popen")
         self.assertEqual(f["severity"], "critico")
         self.assertEqual(f["score"], 12.0)
         self.assertIn("alcance extendido", f["rubric"])

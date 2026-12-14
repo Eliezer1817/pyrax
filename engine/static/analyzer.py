@@ -72,6 +72,10 @@ ATTR_SINKS = {
 
 TAR_SINKS = {"tarfile.extractall", "tarfile.extract", "shutil.unpack_archive"}
 
+# Sinks que ya son peligrosos como API pública: el módulo no los llama, los llama quien
+# usa el módulo. Sin esto, pickle.loads no aparece nunca como candidato.
+API_SINKS = {"pickle.loads", "pickle.load", "marshal.loads", "os.system", "os.popen", "os.exec"}
+
 SHELL_KW_SINKS = {"subprocess.run", "subprocess.call", "subprocess.check_output",
                   "subprocess.check_call", "subprocess.Popen"}
 
@@ -300,6 +304,9 @@ class _ModuleFacts:
         self.module_id, self.rel = module_id, rel
         self.tree = ast.parse(source, filename=rel)
         self.aliases = _aliases(self.tree)
+        # nombres que en este intérprete se resuelven a una extensión en C (_pickle.loads)
+        self.en_c = {local: dotted for local, dotted in self.aliases.items()
+                     if dotted.split(".")[0].startswith("_")}
         self.funcs = {}     # qname -> {"cls": str|None, "line": int, "public": bool}
         self.calls = []     # {"caller", "callee", "line", "external"}
         self.sinks = []     # {"function", "sink", "line", "category", "severity", "note"}
@@ -435,6 +442,57 @@ def analyze_result(result: dict, root: Path):
                     seen.add(state)
                     queue.append((target, path + [target], state[1]))
 
+    # La API pública como sink: pickle.loads no llama a nada peligroso, es peligroso cuando
+    # el llamador le pasa datos de afuera. Sin esto, el RCE canónico no aparece.
+    for entry, f in sources.items():
+        if not f.funcs[entry]["public"] or not f.funcs[entry]["params"]:
+            continue
+        clave = entry if entry in API_SINKS else next(
+            (canon for prefijo, canon in PREFIX_SINKS.items()
+             if entry.startswith(prefijo) and canon in API_SINKS), None)
+        if clave is None:
+            continue
+        category, severity, note = SINKS[clave]
+        nivel, motivo = _classify(severity, True, reach_label)
+        findings.append({
+            "entry": entry, "entry_line": f.funcs[entry]["line"],
+            "sink": clave, "sink_line": f.funcs[entry]["line"],
+            "category": category, "severity": nivel, "base_severity": severity,
+            "rubric": f"{motivo}; la API pública es el sink",
+            "note": note, "depth": 0, "path": [entry], "file": f.rel,
+            "tainted": True, "via_atributo": False, "api": True,
+            "score": _score(nivel, True, 0, reach_label),
+        })
+
+    # API pública resuelta a una extensión en C: el nombre público es un sink pero su
+    # implementación no tiene fuente .py. Se reporta el camino en Python puro y se avisa.
+    sombreados = []
+    for f in facts:
+        for local, dotted in f.en_c.items():
+            publico = f"{f.module_id}.{local}"
+            clave = publico if publico in API_SINKS else next(
+                (canon for prefijo, canon in PREFIX_SINKS.items()
+                 if publico.startswith(prefijo) and canon in API_SINKS), None)
+            if clave is None:
+                continue
+            sombreados.append(publico)
+            interno = f"{f.module_id}._{local}"
+            if interno not in sources:
+                continue
+            category, severity, note = SINKS[clave]
+            nivel, motivo = _classify(severity, True, reach_label)
+            findings.append({
+                "entry": interno, "entry_line": sources[interno].funcs[interno]["line"],
+                "sink": clave, "sink_line": sources[interno].funcs[interno]["line"],
+                "category": category, "severity": nivel, "base_severity": severity,
+                "rubric": f"{motivo}; el nombre público es un alias",
+                "note": (f"{note}. En este intérprete `{local}` se resuelve a `{dotted}` "
+                         f"(extensión en C, sin fuente .py); `{interno}` es el camino en Python puro"),
+                "depth": 0, "path": [interno], "file": sources[interno].rel,
+                "tainted": True, "via_atributo": False, "api": True, "alias_c": True,
+                "score": _score(nivel, True, 0, reach_label),
+            })
+
     findings.sort(key=lambda x: (-x["score"], -LEVELS.index(x["severity"]), x["depth"], x["entry"], x["sink"]))
     by_sev = {nivel: 0 for nivel in reversed(LEVELS)}
     for x in findings:
@@ -453,7 +511,8 @@ def analyze_result(result: dict, root: Path):
                   "sinks": sum(len(v) for v in sinks_by_func.values()), "findings": len(findings),
                   "by_severity": by_sev, "by_category": dict(sorted(by_cat.items())),
                   "tainted": tainted, "top_score": findings[0]["score"] if findings else 0,
-                  "reach": {"importers": n_importers, "level": reach_label}},
+                  "reach": {"importers": n_importers, "level": reach_label},
+                  "c_shadowed": sorted(set(sombreados))},
         "findings": findings,
         "sinks": [dict(s, file=f.rel) for f in facts for s in f.sinks],
         "call_graph": [{"caller": c["caller"], "callee": t, "line": line}

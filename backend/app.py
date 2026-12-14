@@ -20,6 +20,7 @@ FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 _cache = {}
 _analysis = {}
 _overview = {}
+_verify = {}
 
 
 def _origin_allowed(headers):
@@ -64,6 +65,15 @@ def route_api(path, query):
         if "data" not in _overview:
             _overview["data"] = overview()
         return _overview["data"]
+    if path == "/api/verify":
+        from engine.dynamic.probes import verify
+        target = query.get("target", [""])[0]
+        if target and target not in PROFILES:
+            raise TargetError(f"Objetivo no permitido: {target!r}")
+        clave = target or "todos"
+        if clave not in _verify:
+            _verify[clave] = verify([target] if target else None)
+        return _verify[clave]
     if path == "/api/samples":
         target = query.get("target", [""])[0]
         if target not in PROFILES:

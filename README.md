@@ -12,12 +12,23 @@ módulos, funciones, aristas, sinks), distribución por nivel en cuatro escalone
 y alcance por objetivo, categorías de riesgo y los hallazgos mejor rankeados con su cadena
 completa. Todo sale de `GET /api/overview`, que agrega los objetivos permitidos.
 
+La verificación (hito 0.4) da el paso que faltaba: cada sonda arma la entrada hostil,
+ejecuta el candidato en un directorio temporal y observa una señal concreta. El veredicto es
+**confirmado** o **refutado**, con la evidencia escrita y el impacto declarado
+(`vulnerabilidad`, `comportamiento documentado` o `depende del llamador`), porque confirmar
+el mecanismo no es lo mismo que tener un fallo. Las categorías sin sonda quedan listadas
+como no concluyentes, no como limpias.
+
 El análisis estático (hito 0.2) arma el grafo de llamadas del módulo y calcula qué
 funciones públicas alcanzan un sink peligroso (eval, shell, deserialización, extracción de
 archivos, permisos, cripto débil), con la cadena completa y su línea. Cada candidato lleva `tainted`: el argumento del sink
 se deriva de un parámetro de la entrada pública, o sea que lo controla el llamador. La
 prioridad combina severidad, esa marca, el alcance del módulo y la distancia al sink, y `--tainted` filtra solo
-los que reciben datos de afuera. El nivel final sale de cuatro escalones (crítico, alto,
+los que reciben datos de afuera. También mira la **API pública como sink**: `pickle.loads`
+no llama a nada peligroso, es peligroso cuando el llamador le pasa datos, así que sin esa
+regla el RCE canónico de deserialización no aparecía. Y cuando el nombre público es un alias
+a una extensión en C (`loads` → `_pickle.loads`), reporta el camino en Python puro y lo dice,
+en vez de devolver cero. El nivel final sale de cuatro escalones (crítico, alto,
 medio, bajo): el catálogo fija la base y después suma el dato del llamador y el alcance
 (cuántos módulos de la stdlib importan al objetivo), o resta cuando un sink crítico se
 alimenta con datos internos. Son **candidatos**:

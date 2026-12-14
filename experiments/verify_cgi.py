@@ -41,7 +41,8 @@ def main():
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{srv.server_port}/cgi-bin/echo.py"
         try:
-            cuerpo = urllib.request.urlopen(url, timeout=10).read().decode()
+            with urllib.request.urlopen(url, timeout=10) as resp:
+                cuerpo = resp.read().decode()
         finally:
             srv.shutdown()
 

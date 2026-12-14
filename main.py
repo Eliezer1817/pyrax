@@ -23,6 +23,11 @@ def main(argv=None):
     an.add_argument("--report", help="Escribe además un informe Markdown en esta ruta")
     an.add_argument("--tainted", action="store_true",
                     help="Solo candidatos cuyo argumento se deriva de un parámetro de la entrada")
+    v = sub.add_parser("verify", help="Sondas: confirma o descarta cada candidato (hito 0.4)")
+    v.add_argument("target", nargs="?", help="Objetivo (por defecto todos)")
+    v.add_argument("--out", help="Archivo JSON de salida")
+    v.add_argument("--report", help="Informe Markdown en esta ruta")
+    v.add_argument("--compact", action="store_true")
     s = sub.add_parser("serve", help="Inicia la API local y la interfaz web")
     s.add_argument("--host", default=None)
     s.add_argument("--port", type=int, default=None)
@@ -68,6 +73,24 @@ def main(argv=None):
         if a.report:
             with open(a.report, "w", encoding="utf-8") as f:
                 f.write(render_report([result]) + "\n")
+            print(f"informe -> {a.report}", file=sys.stderr)
+        return 0
+    if a.cmd == "verify":
+        if a.target and a.target not in PROFILES:
+            print(f"Objetivo no permitido: {a.target}. Use 'targets'.", file=sys.stderr)
+            return 2
+        from engine.dynamic.probes import render_verify, verify
+        res = verify([a.target] if a.target else None)
+        text = json.dumps(res, ensure_ascii=False, indent=None if a.compact else 2)
+        if a.out:
+            with open(a.out, "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+            print(f"{res['resumen']['sondas']} sondas -> {a.out}", file=sys.stderr)
+        else:
+            print(text)
+        if a.report:
+            with open(a.report, "w", encoding="utf-8") as f:
+                f.write(render_verify(res) + "\n")
             print(f"informe -> {a.report}", file=sys.stderr)
         return 0
     if a.cmd == "serve":

@@ -2,7 +2,7 @@
 const $ = (s) => document.querySelector(s);
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const LEVEL_COLOR = { critico: "var(--red)", alto: "var(--amber)", medio: "var(--blue)", bajo: "var(--mut)" };
-const state = { overview: null, target: null, data: null, kids: new Map(), byId: new Map(), open: new Set(), sel: null, q: "", loadedMs: null, log: [], samples: [], lastRun: null };
+const state = { verify: null, overview: null, target: null, data: null, kids: new Map(), byId: new Map(), open: new Set(), sel: null, q: "", loadedMs: null, log: [], samples: [], lastRun: null };
 
 const NAV = ["Inicio", "Explorador", "Análisis Estático", "Análisis Dinámico", "Correlación", "Hallazgos", "Reportes", "Configuración"];
 const TABS = [["Estructura", 0.1], ["Análisis estático", 0.2], ["Traza dinámica", 0.3], ["Correlación", 0.4], ["Evidencias", 0.5]];
@@ -69,6 +69,32 @@ async function renderMetrics() {
     .map((x) => ({ l: x.name, v: x.reach.importers, c: x.reach.level === "extendido" ? "var(--cyan)" : "var(--blue)" })));
 
   $("#ch-cats").innerHTML = hbars(Object.entries(o.by_category).map(([k, v]) => ({ l: k, v, c: "var(--cyan)" })));
+
+  if (!state.verify) {
+    $("#ch-verify").innerHTML = `<div class="empty">Ejecutando sondas…</div>`;
+    try { state.verify = await api("/api/verify"); }
+    catch (e) { $("#ch-verify").innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`; }
+  }
+  const v = state.verify;
+  if (v) {
+    const r = v.resumen;
+    $("#ch-verify").innerHTML =
+      `<div class="legend" style="margin-bottom:8px">
+         <span>Python <b>${esc(v.python)}</b></span>
+         <span>sondas <b>${r.sondas}</b></span>
+         <span><i style="background:var(--green)"></i>confirmadas <b>${r.confirmado}</b></span>
+         <span><i style="background:var(--mut)"></i>refutadas <b>${r.refutado}</b></span>
+         <span><i style="background:var(--amber)"></i>sin ejecutar <b>${r["sin ejecutar"]}</b></span>
+       </div>
+       <table class="tbl"><thead><tr><th>objetivo</th><th>sonda</th><th>candidatos</th><th>veredicto</th><th>señal</th></tr></thead><tbody>${
+       v.resultados.map((x) => `<tr>
+         <td>${esc(x.target)}</td>
+         <td class="mono">${esc(x.sonda)}</td>
+         <td>${x.candidatos}</td>
+         <td><span class="pill ${x.veredicto === "confirmado" ? "alto" : x.veredicto === "refutado" ? "bajo" : "medio"}">${esc(x.veredicto)}</span></td>
+         <td>${esc(x.senal)}</td>
+       </tr>`).join("")}</tbody></table>`;
+  }
 
   const maxScore = o.top.length ? o.top[0].score : 1;
   $("#ch-top").innerHTML = `<table class="tbl"><thead><tr><th>nivel</th><th>cadena</th><th>sink</th><th>objetivo</th><th>prioridad</th></tr></thead><tbody>${
