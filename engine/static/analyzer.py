@@ -74,7 +74,16 @@ TAR_SINKS = {"tarfile.extractall", "tarfile.extract", "shutil.unpack_archive"}
 
 # Sinks que ya son peligrosos como API pública: el módulo no los llama, los llama quien
 # usa el módulo. Sin esto, pickle.loads no aparece nunca como candidato.
-API_SINKS = {"pickle.loads", "pickle.load", "marshal.loads", "os.system", "os.popen", "os.exec"}
+API_SINKS = {"pickle.loads", "pickle.load", "marshal.loads", "os.system", "os.popen", "os.exec",
+             "subprocess.run", "subprocess.Popen", "subprocess.call", "subprocess.check_output",
+             "subprocess.check_call", "shutil.unpack_archive", "tarfile.extractall",
+             "zipfile.extractall"}
+
+# Sinks que como API pública dependen de cómo los llame el llamador (shell=True, filter=,
+# destino): el nivel baja a medio y la nota dice cuál es la condición.
+API_CONDICIONALES = {"subprocess.run", "subprocess.Popen", "subprocess.call",
+                     "subprocess.check_output", "subprocess.check_call",
+                     "shutil.unpack_archive", "tarfile.extractall", "zipfile.extractall"}
 
 SHELL_KW_SINKS = {"subprocess.run", "subprocess.call", "subprocess.check_output",
                   "subprocess.check_call", "subprocess.Popen"}
@@ -453,6 +462,10 @@ def analyze_result(result: dict, root: Path):
         if clave is None:
             continue
         category, severity, note = SINKS[clave]
+        if clave in API_CONDICIONALES:
+            severity = "medio"
+            note = (f"{note}. Como API pública el nivel baja: la condición la pone el llamador "
+                    "(shell=True, filter= o destino a elección)")
         nivel, motivo = _classify(severity, True, reach_label)
         findings.append({
             "entry": entry, "entry_line": f.funcs[entry]["line"],

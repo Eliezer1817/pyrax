@@ -37,6 +37,7 @@ class Sonda:
     categorias: tuple
     pregunta: str
     run: object
+    con_candidatos: bool = True   # False: prueba la superficie aunque no haya candidatos
 
 
 def _version():
@@ -163,6 +164,72 @@ def _cgi_exec(workdir: Path) -> Resultado:
                      "comportamiento documentado")
 
 
+def _xml_risas(workdir: Path) -> Resultado:
+    """¿Un XML con entidades anidadas se expande hasta agotar la memoria?"""
+    partes = ['<?xml version="1.0"?>', "<!DOCTYPE lolz [", '<!ENTITY lol0 "lol">']
+    for i in range(1, 10):
+        cuerpo = ("&lol%d;" % (i - 1)) * 10
+        partes.append(f'<!ENTITY lol{i} "{cuerpo}">')
+    partes += ["]>", "<lolz>&lol9;</lolz>"]
+    documento = workdir / "risas.xml"
+    documento.write_text("".join(partes), encoding="utf-8")
+
+    guion = (
+        "import resource, sys, time\n"
+        "resource.setrlimit(resource.RLIMIT_AS, (256*1024*1024, 256*1024*1024))\n"
+        "import xml.etree.ElementTree as ET\n"
+        "datos = open(sys.argv[1], 'rb').read()\n"
+        "inicio = time.time()\n"
+        "try:\n"
+        "    texto = ET.fromstring(datos).text or ''\n"
+        "    print('PARSE_OK', len(texto), round(time.time() - inicio, 2))\n"
+        "except MemoryError:\n"
+        "    print('MEMORIA_AGOTADA')\n"
+        "except Exception as exc:\n"
+        "    print(type(exc).__name__ + ': ' + str(exc)[:160])\n"
+    )
+    try:
+        proc = subprocess.run([sys.executable, "-c", guion, str(documento)],
+                              capture_output=True, text=True, timeout=30, cwd=str(workdir))
+    except subprocess.TimeoutExpired:
+        return Resultado("confirmado", "la expansión no terminó en 30 s",
+                         "entidades anidadas: el parseo se colgó (agotamiento de recursos)",
+                         "vulnerabilidad")
+    salida = (proc.stdout or "").strip()
+    if not salida or "SyntaxError" in (proc.stderr or ""):
+        return Resultado("sin ejecutar", "la sonda no pudo correr",
+                         (proc.stderr or "").strip()[-200:] or "sin salida", "vulnerabilidad")
+    if salida.startswith("PARSE_OK"):
+        return Resultado("refutado", f"el parser cortó la expansión ({salida.split()[1]} caracteres)",
+                         f"salida: {salida[:120]}", "vulnerabilidad")
+    if "MEMORIA_AGOTADA" in salida:
+        return Resultado("confirmado", "la expansión agotó la memoria del proceso",
+                         "entidades anidadas: MemoryError con 256 MB de tope", "vulnerabilidad")
+    return Resultado("refutado", "el parser rechazó el documento",
+                     f"salida: {salida[:160]}", "vulnerabilidad")
+
+
+def _xml_xxe(workdir: Path) -> Resultado:
+    """¿Se resuelve una entidad externa (lectura de archivos por XXE)?"""
+    guion = (
+        "import xml.etree.ElementTree as ET\n"
+        "doc = b'<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY x SYSTEM \"file:///etc/hostname\">]>"
+        "<r>&x;</r>'\n"
+        "try:\n"
+        "    print('CONTENIDO:', repr(ET.fromstring(doc).text))\n"
+        "except Exception as exc:\n"
+        "    print(f'{type(exc).__name__}: {str(exc)[:160]}')\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", guion], capture_output=True, text=True,
+                          timeout=30, cwd=str(workdir))
+    salida = (proc.stdout or "").strip()
+    if salida.startswith("CONTENIDO:"):
+        return Resultado("confirmado", "la entidad externa se resolvió",
+                         f"el parser devolvió {salida[10:][:80]}", "vulnerabilidad")
+    return Resultado("refutado", "el parser no resuelve entidades externas",
+                     f"salida: {salida[:160] or (proc.stderr or '').strip()[:160]}", "vulnerabilidad")
+
+
 SONDAS = [
     Sonda("tar-escape", "tarfile", ("rutas",),
           "¿un tar con '../' escribe fuera del destino?", _tar_escape),
@@ -174,6 +241,11 @@ SONDAS = [
           "¿deserializar un pickle ejecuta código?", _pickle_rce),
     Sonda("cgi-exec", "http", ("shell",),
           "¿una petición HTTP ejecuta un archivo vía CGI?", _cgi_exec),
+    Sonda("xml-risas", "xml.etree.ElementTree", ("deserializacion",),
+          "¿un XML con entidades anidadas se expande hasta agotar la memoria?", _xml_risas,
+          con_candidatos=False),
+    Sonda("xml-xxe", "xml.etree.ElementTree", ("deserializacion",),
+          "¿se resuelve una entidad externa (XXE)?", _xml_xxe, con_candidatos=False),
 ]
 
 
@@ -191,7 +263,7 @@ def verify(targets=None):
             if sonda.target != nombre:
                 continue
             candidatos = [f for f in r["findings"] if f["category"] in sonda.categorias]
-            if not candidatos:
+            if not candidatos and sonda.con_candidatos:
                 continue
             cubiertas |= set(sonda.categorias)
             with tempfile.TemporaryDirectory() as tmp:
@@ -203,6 +275,7 @@ def verify(targets=None):
             resultados.append({
                 "target": nombre, "sonda": sonda.id, "pregunta": sonda.pregunta,
                 "categorias": list(sonda.categorias), "candidatos": len(candidatos),
+                "superficie": not sonda.con_candidatos,
                 "sinks": sorted({f["sink"] for f in candidatos}),
                 "veredicto": res.veredicto, "senal": res.senal,
                 "evidencia": res.evidencia, "impacto": res.impacto,

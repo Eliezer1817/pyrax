@@ -23,6 +23,8 @@ def main(argv=None):
     an.add_argument("--report", help="Escribe además un informe Markdown en esta ruta")
     an.add_argument("--tainted", action="store_true",
                     help="Solo candidatos cuyo argumento se deriva de un parámetro de la entrada")
+    c = sub.add_parser("criticals", help="Lista los candidatos críticos de todos los objetivos")
+    c.add_argument("--report", help="Informe Markdown en esta ruta")
     v = sub.add_parser("verify", help="Sondas: confirma o descarta cada candidato (hito 0.4)")
     v.add_argument("target", nargs="?", help="Objetivo (por defecto todos)")
     v.add_argument("--out", help="Archivo JSON de salida")
@@ -73,6 +75,30 @@ def main(argv=None):
         if a.report:
             with open(a.report, "w", encoding="utf-8") as f:
                 f.write(render_report([result]) + "\n")
+            print(f"informe -> {a.report}", file=sys.stderr)
+        return 0
+    if a.cmd == "criticals":
+        from engine.static.analyzer import analyze
+        filas = []
+        for t in PROFILES:
+            r = analyze(t)
+            alcance = r["stats"]["reach"]["importers"]
+            filas += [(t, f, alcance) for f in r["findings"] if f["severity"] == "critico"]
+        print(f"{len(filas)} críticos en {len(PROFILES)} objetivos")
+        for t, f, _alcance in filas:
+            print(f"  {f['score']:<5} {t:<10} {f['entry']:<20} -> {f['sink']:<16} {f['rubric'][:64]}")
+        if a.report:
+            lineas = ["# PYRAX · candidatos críticos", "",
+                      f"{len(filas)} críticos sobre {len(PROFILES)} objetivos. Un crítico acá significa "
+                      "ejecución de código o control del proceso **con datos del llamador**: no es un "
+                      "fallo por sí solo, es la superficie donde un fallo se vuelve grave.", "",
+                      "| objetivo | entrada | sink | prioridad | alcance | razón |",
+                      "|---|---|---|---|---|---|"]
+            for t, f, alcance in filas:
+                lineas.append(f"| `{t}` | `{f['entry']}` | `{f['sink']}` | {f['score']} | "
+                              f"{alcance} | {f['note'][:90]} |")
+            with open(a.report, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(lineas) + "\n")
             print(f"informe -> {a.report}", file=sys.stderr)
         return 0
     if a.cmd == "verify":

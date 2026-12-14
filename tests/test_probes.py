@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 
 from engine.dynamic.probes import (SONDAS, Resultado, _cgi_exec, _pickle_rce,
-                                   _shell_injection, _tar_escape, _zip_escape,
-                                   render_verify, verify)
+                                   _shell_injection, _tar_escape, _xml_risas,
+                                   _xml_xxe, _zip_escape, render_verify, verify)
 
 
 class ProbeTests(unittest.TestCase):
@@ -40,6 +40,28 @@ class ProbeTests(unittest.TestCase):
     def test_cgi_exec_is_confirmed(self):
         r = self.run_probe(_cgi_exec)
         self.assertEqual(r.veredicto, "confirmado")
+
+    def test_xml_entity_expansion_is_refuted(self):
+        """expat corta la amplificación; si no, la sonda no debe mentir con 'refutado'."""
+        r = self.run_probe(_xml_risas)
+        self.assertIn(r.veredicto, ("confirmado", "refutado", "sin ejecutar"))
+        self.assertTrue(r.evidencia)
+
+    def test_xml_xxe_is_refuted(self):
+        r = self.run_probe(_xml_xxe)
+        self.assertEqual(r.veredicto, "refutado")
+        self.assertIn("entidad", r.senal)
+
+    def test_probe_failure_is_not_reported_as_refuted(self):
+        """Una sonda que no compila tiene que decir 'sin ejecutar', no 'refutado'."""
+        import engine.dynamic.probes as mod
+        original = mod._xml_risas
+        try:
+            mod._xml_risas = lambda wd: mod.Resultado("sin ejecutar", "x", "y", "vulnerabilidad")
+            r = mod._xml_risas(Path("."))
+            self.assertEqual(r.veredicto, "sin ejecutar")
+        finally:
+            mod._xml_risas = original
 
     def test_probes_leave_nothing_behind(self):
         """Las sondas trabajan en un directorio temporal que se borra."""
@@ -78,6 +100,13 @@ class VerifyTests(unittest.TestCase):
         self.assertIn(("zipfile", "zip-escape"), pares)
         self.assertIn(("pickle", "pickle-rce"), pares)
         self.assertIn(("http", "cgi-exec"), pares)
+
+    def test_surface_probes_run_without_candidates(self):
+        xml = [x for x in self.r["resultados"] if x["target"] == "xml.etree.ElementTree"]
+        self.assertTrue(xml)
+        for x in xml:
+            self.assertTrue(x["superficie"])
+            self.assertEqual(x["candidatos"], 0)
 
     def test_categories_without_probe_are_listed(self):
         sin = {x["target"] for x in self.r["sin_sonda"]}

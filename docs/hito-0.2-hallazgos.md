@@ -13,21 +13,60 @@ Escala de cuatro niveles. `base` es la gravedad del sink en el catálogo; el niv
 
 | objetivo | alcance | funciones | sinks | candidatos | con dato | critico | alto | medio | bajo |
 |---|---|---|---|---|---|---|---|---|---|
-| `os` | extendido (190) | 61 | 2 | 2 | 2 | 2 | 0 | 0 | 0 |
+| `os` | extendido (190) | 61 | 2 | 9 | 9 | 9 | 0 | 0 | 0 |
 | `pathlib` | común (8) | 117 | 3 | 4 | 4 | 0 | 2 | 2 | 0 |
-| `pickle` | común (9) | 124 | 2 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `pickle` | común (9) | 124 | 2 | 2 | 2 | 2 | 0 | 0 | 0 |
 | `json` | común (5) | 23 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `zipfile` | común (5) | 117 | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | `tarfile` | nicho (3) | 134 | 4 | 19 | 14 | 0 | 4 | 11 | 4 |
-| `shutil` | común (12) | 47 | 10 | 13 | 11 | 0 | 10 | 3 | 0 |
-| `subprocess` | común (28) | 57 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `shutil` | común (12) | 47 | 10 | 14 | 12 | 0 | 11 | 3 | 0 |
+| `subprocess` | común (28) | 57 | 0 | 4 | 4 | 0 | 4 | 0 | 0 |
 | `asyncio` | nicho (3) | 952 | 4 | 2 | 1 | 0 | 1 | 1 | 0 |
 | `http` | común (15) | 236 | 2 | 6 | 0 | 0 | 3 | 0 | 3 |
+| `urllib.parse` | común (18) | 70 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `email` | extendido (36) | 531 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `ssl` | común (11) | 94 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `csv` | nicho (1) | 16 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `plistlib` | nicho (3) | 63 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `netrc` | nicho (2) | 11 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `configparser` | nicho (4) | 89 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `html` | común (7) | 29 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `xml.etree.ElementTree` | nicho (1) | 116 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `xml.sax` | nicho (3) | 187 | 1 | 3 | 0 | 0 | 0 | 3 | 0 |
+| `xml.dom.minidom` | nicho (2) | 215 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-Totales: critico 2, alto 20, medio 18, bajo 7
+Totales: critico 11, alto 25, medio 21, bajo 7
 
 ## `os`
 
+- **[CRITICO] shell** · prioridad 12.0 · `os.execl` (os.py:537) → `os.exec` (os.py:537) · profundidad 0 · **dato del llamador**
+  - cadena: `execl`
+  - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
+  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
+- **[CRITICO] shell** · prioridad 12.0 · `os.execle` (os.py:544) → `os.exec` (os.py:544) · profundidad 0 · **dato del llamador**
+  - cadena: `execle`
+  - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
+  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
+- **[CRITICO] shell** · prioridad 12.0 · `os.execlp` (os.py:552) → `os.exec` (os.py:552) · profundidad 0 · **dato del llamador**
+  - cadena: `execlp`
+  - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
+  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
+- **[CRITICO] shell** · prioridad 12.0 · `os.execlpe` (os.py:559) → `os.exec` (os.py:559) · profundidad 0 · **dato del llamador**
+  - cadena: `execlpe`
+  - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
+  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
+- **[CRITICO] shell** · prioridad 12.0 · `os.execvp` (os.py:568) → `os.exec` (os.py:568) · profundidad 0 · **dato del llamador**
+  - cadena: `execvp`
+  - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
+  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
+- **[CRITICO] shell** · prioridad 12.0 · `os.execvpe` (os.py:576) → `os.exec` (os.py:576) · profundidad 0 · **dato del llamador**
+  - cadena: `execvpe`
+  - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
+  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
+- **[CRITICO] shell** · prioridad 12.0 · `os.popen` (os.py:978) → `os.popen` (os.py:978) · profundidad 0 · **dato del llamador**
+  - cadena: `popen`
+  - pasa la cadena a /bin/sh con shell=True; verificado que ejecuta el segundo comando
+  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
 - **[CRITICO] shell** · prioridad 12.0 · `os.popen` (os.py:978) → `subprocess.Popen` (os.py:987) · profundidad 0 · **dato del llamador**
   - cadena: `popen`
   - shell=True con argumentos externos es inyección de comandos
@@ -58,7 +97,14 @@ Totales: critico 2, alto 20, medio 18, bajo 7
 
 ## `pickle`
 
-Sin candidatos: ninguna función pública alcanza un sink del catálogo.
+- **[CRITICO] deserializacion** · prioridad 10.0 · `pickle._load` (pickle.py:1762) → `pickle.load` (pickle.py:1762) · profundidad 0 · **dato del llamador**
+  - cadena: `_load`
+  - deserializar datos no confiables ejecuta código arbitrario. En este intérprete `load` se resuelve a `_pickle.load` (extensión en C, sin fuente .py); `pickle._load` es el camino en Python puro
+  - nivel: base critico → critico (+1 el argumento viene del llamador; el nombre público es un alias)
+- **[CRITICO] deserializacion** · prioridad 10.0 · `pickle._loads` (pickle.py:1767) → `pickle.loads` (pickle.py:1767) · profundidad 0 · **dato del llamador**
+  - cadena: `_loads`
+  - deserializar datos no confiables ejecuta código arbitrario. En este intérprete `loads` se resuelve a `_pickle.loads` (extensión en C, sin fuente .py); `pickle._loads` es el camino en Python puro
+  - nivel: base critico → critico (+1 el argumento viene del llamador; el nombre público es un alias)
 
 ## `json`
 
@@ -164,6 +210,10 @@ Sin candidatos: ninguna función pública alcanza un sink del catálogo.
   - cadena: `rmtree`
   - borra un directorio con una ruta que puede venir de afuera
   - nivel: base medio → alto (+1 el argumento viene del llamador)
+- **[ALTO] rutas** · prioridad 7.5 · `shutil.unpack_archive` (shutil.py:1291) → `shutil.unpack_archive` (shutil.py:1291) · profundidad 0 · **dato del llamador**
+  - cadena: `unpack_archive`
+  - delega en tarfile/zipfile: tarfile valida rutas desde 3.14 y zipfile descarta '..'. Como API pública el nivel baja: la condición la pone el llamador (shell=True, filter= o destino a elección)
+  - nivel: base medio → alto (+1 el argumento viene del llamador; la API pública es el sink)
 - **[ALTO] destructivo** · prioridad 5.0 · `shutil.move` (shutil.py:811) → `os.rmdir` (shutil.py:761) · profundidad 1 · **dato del llamador**
   - cadena: `move → rmtree`
   - borra un directorio con una ruta que puede venir de afuera
@@ -207,7 +257,22 @@ Sin candidatos: ninguna función pública alcanza un sink del catálogo.
 
 ## `subprocess`
 
-Sin candidatos: ninguna función pública alcanza un sink del catálogo.
+- **[ALTO] shell** · prioridad 7.5 · `subprocess.call` (subprocess.py:381) → `subprocess.call` (subprocess.py:381) · profundidad 0 · **dato del llamador**
+  - cadena: `call`
+  - riesgo alto solo con shell=True o con argv armado a mano. Como API pública el nivel baja: la condición la pone el llamador (shell=True, filter= o destino a elección)
+  - nivel: base medio → alto (+1 el argumento viene del llamador; la API pública es el sink)
+- **[ALTO] shell** · prioridad 7.5 · `subprocess.check_call` (subprocess.py:398) → `subprocess.check_call` (subprocess.py:398) · profundidad 0 · **dato del llamador**
+  - cadena: `check_call`
+  - riesgo alto solo con shell=True o con argv armado a mano. Como API pública el nivel baja: la condición la pone el llamador (shell=True, filter= o destino a elección)
+  - nivel: base medio → alto (+1 el argumento viene del llamador; la API pública es el sink)
+- **[ALTO] shell** · prioridad 7.5 · `subprocess.check_output` (subprocess.py:417) → `subprocess.check_output` (subprocess.py:417) · profundidad 0 · **dato del llamador**
+  - cadena: `check_output`
+  - riesgo alto solo con shell=True o con argv armado a mano. Como API pública el nivel baja: la condición la pone el llamador (shell=True, filter= o destino a elección)
+  - nivel: base medio → alto (+1 el argumento viene del llamador; la API pública es el sink)
+- **[ALTO] shell** · prioridad 7.5 · `subprocess.run` (subprocess.py:506) → `subprocess.run` (subprocess.py:506) · profundidad 0 · **dato del llamador**
+  - cadena: `run`
+  - riesgo alto solo con shell=True o con argv armado a mano. Como API pública el nivel baja: la condición la pone el llamador (shell=True, filter= o destino a elección)
+  - nivel: base medio → alto (+1 el argumento viene del llamador; la API pública es el sink)
 
 ## `asyncio`
 
@@ -246,6 +311,61 @@ Sin candidatos: ninguna función pública alcanza un sink del catálogo.
   - cadena: `send_head → run_cgi`
   - sin shell=True el riesgo baja: requiere argv armado con entrada externa
   - nivel: base bajo → bajo (sin dato del llamador)
+
+## `urllib.parse`
+
+Sin candidatos: ninguna función pública alcanza un sink del catálogo.
+
+## `email`
+
+Sin candidatos: ninguna función pública alcanza un sink del catálogo.
+
+## `ssl`
+
+Sin candidatos: ninguna función pública alcanza un sink del catálogo.
+
+## `csv`
+
+Sin candidatos: ninguna función pública alcanza un sink del catálogo.
+
+## `plistlib`
+
+Sin candidatos: ninguna función pública alcanza un sink del catálogo.
+
+## `netrc`
+
+Sin candidatos: ninguna función pública alcanza un sink del catálogo.
+
+## `configparser`
+
+Sin candidatos: ninguna función pública alcanza un sink del catálogo.
+
+## `html`
+
+Sin candidatos: ninguna función pública alcanza un sink del catálogo.
+
+## `xml.etree.ElementTree`
+
+Sin candidatos: ninguna función pública alcanza un sink del catálogo.
+
+## `xml.sax`
+
+- **[MEDIO] ejecucion** · prioridad 1.33 · `xml.sax.make_parser` (xml/sax/__init__.py:70) → `__import__` (xml/sax/__init__.py:104) · profundidad 1
+  - cadena: `make_parser → _create_parser`
+  - import dinámico: el nombre del módulo puede venir de afuera
+  - nivel: base medio → medio (sin dato del llamador)
+- **[MEDIO] ejecucion** · prioridad 1.0 · `xml.sax.parse` (xml/sax/__init__.py:29) → `__import__` (xml/sax/__init__.py:104) · profundidad 2
+  - cadena: `parse → make_parser → _create_parser`
+  - import dinámico: el nombre del módulo puede venir de afuera
+  - nivel: base medio → medio (sin dato del llamador)
+- **[MEDIO] ejecucion** · prioridad 1.0 · `xml.sax.parseString` (xml/sax/__init__.py:35) → `__import__` (xml/sax/__init__.py:104) · profundidad 2
+  - cadena: `parseString → make_parser → _create_parser`
+  - import dinámico: el nombre del módulo puede venir de afuera
+  - nivel: base medio → medio (sin dato del llamador)
+
+## `xml.dom.minidom`
+
+Sin candidatos: ninguna función pública alcanza un sink del catálogo.
 
 
 ## Por qué el alcance cambia el nivel
