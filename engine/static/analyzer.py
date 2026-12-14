@@ -333,9 +333,14 @@ class _ModuleFacts:
         return None
 
 
+_ANALYSIS_CACHE = {}
+
+
 def analyze(name: str):
     """Analiza un objetivo de la biblioteca estándar y devuelve candidatos con evidencia."""
-    return analyze_result(explore_stdlib(name), stdlib_root())
+    if name not in _ANALYSIS_CACHE:
+        _ANALYSIS_CACHE[name] = analyze_result(explore_stdlib(name), stdlib_root())
+    return _ANALYSIS_CACHE[name]
 
 
 def analyze_result(result: dict, root: Path):
@@ -407,7 +412,8 @@ def analyze_result(result: dict, root: Path):
         "schema_version": SCHEMA_VERSION,
         "pyrax_version": PYRAX_VERSION,
         "target": name,
-        "stats": {"functions": len(sources), "edges": sum(len(v) for v in graph.values()),
+        "stats": {"modules": len(result["modules"]), "functions": len(sources),
+                  "edges": sum(len(v) for v in graph.values()),
                   "sinks": sum(len(v) for v in sinks_by_func.values()), "findings": len(findings),
                   "by_severity": by_sev, "by_category": dict(sorted(by_cat.items())),
                   "tainted": tainted, "top_score": findings[0]["score"] if findings else 0,
@@ -417,6 +423,45 @@ def analyze_result(result: dict, root: Path):
         "call_graph": [{"caller": c["caller"], "callee": t, "line": line}
                        for f in facts for c in f.calls for t, line in [(f.resolve(c["caller"], c["callee"]), c["line"])] if t],
         "parse_errors": parse_errors,
+        "limitations": list(LIMITATIONS),
+    }
+
+
+def overview(names=None):
+    """Métricas agregadas de varios objetivos: volumen, niveles, categorías y lo mejor rankeado."""
+    from targets.stdlib.profiles import PROFILES
+
+    names = list(names or PROFILES)
+    results = [analyze(n) for n in names]
+    lv = {nivel: 0 for nivel in reversed(LEVELS)}
+    cats, top = {}, []
+    for r in results:
+        for k, v in r["stats"]["by_severity"].items():
+            lv[k] += v
+        for k, v in r["stats"]["by_category"].items():
+            cats[k] = cats.get(k, 0) + v
+        top.extend(dict(f, target=r["target"]) for f in r["findings"])
+    top.sort(key=lambda x: -x["score"])
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "pyrax_version": PYRAX_VERSION,
+        "totals": {
+            "targets": len(results),
+            "modules": sum(r["stats"]["modules"] for r in results),
+            "functions": sum(r["stats"]["functions"] for r in results),
+            "edges": sum(r["stats"]["edges"] for r in results),
+            "sinks": sum(r["stats"]["sinks"] for r in results),
+            "findings": len(top),
+            "tainted": sum(1 for f in top if f["tainted"]),
+        },
+        "by_severity": lv,
+        "by_category": dict(sorted(cats.items(), key=lambda kv: -kv[1])),
+        "targets": [{"name": r["target"], "reach": r["stats"]["reach"],
+                     "by_severity": r["stats"]["by_severity"],
+                     "findings": r["stats"]["findings"], "tainted": r["stats"]["tainted"],
+                     "top_score": r["stats"]["top_score"]} for r in results],
+        "top": top[:12],
         "limitations": list(LIMITATIONS),
     }
 

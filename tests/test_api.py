@@ -118,6 +118,19 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(cm.exception.code, 403)
         self.assertIn("Origen", json.loads(cm.exception.read())["error"])
 
+    def test_overview_endpoint(self):
+        c, b = self.get("/api/overview")
+        self.assertEqual(c, 200)
+        j = json.loads(b)
+        self.assertEqual(j["schema_version"], "0.2")
+        self.assertEqual(set(j["by_severity"]), {"critico", "alto", "medio", "bajo"})
+        self.assertGreater(j["totals"]["functions"], 500)
+        self.assertGreater(j["totals"]["findings"], 0)
+        self.assertLessEqual(len(j["top"]), 12)
+        self.assertEqual(j["totals"]["findings"], sum(j["by_severity"].values()))
+        scores = [f["score"] for f in j["top"]]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+
     def test_index_served(self):
         self.assertEqual(self.get("/")[0], 200)
 

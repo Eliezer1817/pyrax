@@ -1,7 +1,8 @@
 // PYRAX · interfaz (hitos 0.1 y 0.3). Solo muestra datos reales de la API; sin datos => estados vacíos.
 const $ = (s) => document.querySelector(s);
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const state = { target: null, data: null, kids: new Map(), byId: new Map(), open: new Set(), sel: null, q: "", loadedMs: null, log: [], samples: [], lastRun: null };
+const LEVEL_COLOR = { critico: "var(--red)", alto: "var(--amber)", medio: "var(--blue)", bajo: "var(--mut)" };
+const state = { overview: null, target: null, data: null, kids: new Map(), byId: new Map(), open: new Set(), sel: null, q: "", loadedMs: null, log: [], samples: [], lastRun: null };
 
 const NAV = ["Inicio", "Explorador", "Análisis Estático", "Análisis Dinámico", "Correlación", "Hallazgos", "Reportes", "Configuración"];
 const TABS = [["Estructura", 0.1], ["Análisis estático", 0.2], ["Traza dinámica", 0.3], ["Correlación", 0.4], ["Evidencias", 0.5]];
@@ -22,8 +23,62 @@ async function api(path, opts) {
 
 function viewOf() {
   if (tab === 2 || nav === 3) return "run";
+  if (tab === 1 || nav === 2) return "metrics";
   if (tab === 0 && [0, 1].includes(nav)) return "structure";
   return "pending";
+}
+
+// Barras horizontales: una fila por dato, ancho proporcional al máximo del conjunto.
+function hbars(rows, unit = "") {
+  const max = Math.max(1, ...rows.map((r) => r.v));
+  return `<div class="hbars">${rows.map((r) => `<div class="hrow">
+      <span class="hl" title="${esc(r.l)}">${esc(r.l)}</span>
+      <span class="ht"><i style="width:${(r.v / max * 100).toFixed(1)}%;background:${r.c || "var(--blue)"}"></i></span>
+      <b class="hv">${r.v}${unit}</b>
+    </div>`).join("")}</div>`;
+}
+
+async function renderMetrics() {
+  if (!state.overview) {
+    $("#kpis").innerHTML = `<div class="empty">Analizando los objetivos…</div>`;
+    for (const id of ["#ch-levels", "#ch-targets", "#ch-reach", "#ch-cats", "#ch-top"]) $(id).innerHTML = "";
+    try { state.overview = await api("/api/overview"); }
+    catch (e) { $("#kpis").innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`; return; }
+  }
+  const o = state.overview, t = o.totals, lv = o.by_severity;
+  const nf = (n) => n.toLocaleString("es-PY");
+  const kpi = (v, l, cls = "") => `<div class="kpi ${cls}"><b>${nf(v)}</b><span>${l}</span></div>`;
+
+  $("#kpis").innerHTML = [
+    kpi(t.targets, "objetivos"), kpi(t.modules, "módulos"), kpi(t.functions, "funciones"),
+    kpi(t.edges, "aristas"), kpi(t.sinks, "sinks"), kpi(t.findings, "candidatos"),
+    kpi(t.tainted, "con dato del llamador", "warn"), kpi(lv.critico, "críticos", "crit"),
+  ].join("");
+
+  const total = Object.values(lv).reduce((a, b) => a + b, 0) || 1;
+  $("#ch-levels").innerHTML =
+    `<div class="stack">${Object.entries(lv).map(([k, v]) =>
+      `<i style="width:${(v / total * 100).toFixed(2)}%;background:${LEVEL_COLOR[k]}" title="${k}: ${v}"></i>`).join("")}</div>
+     <div class="legend">${Object.entries(lv).map(([k, v]) =>
+      `<span><i style="background:${LEVEL_COLOR[k]}"></i>${k} <b>${v}</b> <em>${(v / total * 100).toFixed(0)}%</em></span>`).join("")}</div>`;
+
+  $("#ch-targets").innerHTML = hbars([...o.targets].sort((a, b) => b.findings - a.findings)
+    .map((x) => ({ l: x.name, v: x.findings, c: x.by_severity.critico ? "var(--red)" : "var(--blue)" })));
+
+  $("#ch-reach").innerHTML = hbars([...o.targets].sort((a, b) => b.reach.importers - a.reach.importers)
+    .map((x) => ({ l: x.name, v: x.reach.importers, c: x.reach.level === "extendido" ? "var(--cyan)" : "var(--blue)" })));
+
+  $("#ch-cats").innerHTML = hbars(Object.entries(o.by_category).map(([k, v]) => ({ l: k, v, c: "var(--cyan)" })));
+
+  const maxScore = o.top.length ? o.top[0].score : 1;
+  $("#ch-top").innerHTML = `<table class="tbl"><thead><tr><th>nivel</th><th>cadena</th><th>sink</th><th>objetivo</th><th>prioridad</th></tr></thead><tbody>${
+    o.top.map((f) => `<tr>
+      <td><span class="pill ${f.severity}">${f.severity}</span></td>
+      <td class="mono">${esc(f.path.map((x) => x.split(".").pop()).join(" → "))}${f.tainted ? '<span class="tagd">dato</span>' : ""}</td>
+      <td class="mono">${esc(f.sink)}</td>
+      <td>${esc(f.target)}</td>
+      <td><span class="sbar"><i style="width:${(f.score / maxScore * 100).toFixed(0)}%;background:${LEVEL_COLOR[f.severity]}"></i></span><b>${f.score}</b></td>
+    </tr>`).join("")}</tbody></table>`;
 }
 
 function renderChrome() {
@@ -33,12 +88,14 @@ function renderChrome() {
   const v = viewOf();
   $("#view-structure").hidden = v !== "structure";
   $("#view-run").hidden = v !== "run";
+  $("#view-metrics").hidden = v !== "metrics";
   $("#view-pending").hidden = v !== "pending";
   if (v === "pending") {
     const name = tab !== 0 ? TABS[tab][0] : NAV[nav];
     const ms = tab !== 0 ? TABS[tab][1] : { 2: 0.2, 4: 0.4, 5: 0.5, 6: 0.6, 7: 0.6 }[nav];
     $("#view-pending").innerHTML = `<h2>${esc(name)}</h2><p>Sin ejecutar. Esta función llega en el hito ${ms}; hasta entonces no se muestran datos.</p>`;
   }
+  if (v === "metrics") renderMetrics();
   if (v === "run") { $("#run-target").textContent = state.target || "—"; $("#run-target").className = "mono"; }
 }
 $("#side").onclick = (e) => { const b = e.target.closest("button"); if (b) { nav = +b.dataset.i; tab = nav === 2 ? 1 : nav === 3 ? 2 : nav === 4 ? 3 : 0; renderChrome(); } };
@@ -217,6 +274,7 @@ async function load(target) {
 }
 
 (async function init() {
+  if (location.hash === "#metricas") { nav = 2; tab = 1; }
   renderChrome(); renderMonitor(); renderStatus();
   try {
     const h = await api("/api/health");

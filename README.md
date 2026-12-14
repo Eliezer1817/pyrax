@@ -5,6 +5,11 @@ estándar leyendo el fuente con `ast` (nunca importa el objetivo en el proceso d
 estable (`schema_version` 0.1), y ejecuta código del usuario en un subproceso aislado capturando la traza
 de llamadas, excepciones, stdout y resultado (`schema_version` 0.3). La correlación (0.4) y la verificación aparecen como «sin ejecutar».
 
+La pestaña **Análisis estático** es el panel de métricas: volumen analizado (objetivos,
+módulos, funciones, aristas, sinks), distribución por nivel en cuatro escalones, candidatos
+y alcance por objetivo, categorías de riesgo y los hallazgos mejor rankeados con su cadena
+completa. Todo sale de `GET /api/overview`, que agrega los objetivos permitidos.
+
 El análisis estático (hito 0.2) arma el grafo de llamadas del módulo y calcula qué
 funciones públicas alcanzan un sink peligroso (eval, shell, deserialización, extracción de
 archivos, permisos, cripto débil), con la cadena completa y su línea. Cada candidato lleva `tainted`: el argumento del sink
