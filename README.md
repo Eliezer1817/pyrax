@@ -7,7 +7,10 @@ de llamadas, excepciones, stdout y resultado (`schema_version` 0.3). La correlac
 
 El análisis estático (hito 0.2) arma el grafo de llamadas del módulo y calcula qué
 funciones públicas alcanzan un sink peligroso (eval, shell, deserialización, extracción de
-archivos, permisos, cripto débil), con la cadena completa y su línea. Son **candidatos**:
+archivos, permisos, cripto débil), con la cadena completa y su línea. Cada candidato lleva `tainted`: el argumento del sink
+se deriva de un parámetro de la entrada pública, o sea que lo controla el llamador. La
+prioridad combina severidad, esa marca y la distancia al sink, y `--tainted` filtra solo
+los que reciben datos de afuera. Son **candidatos**:
 la confirmación exige una entrada concreta, y `experiments/verify_extraction.py` muestra
 cómo se pasa de candidato a hecho verificado.
 

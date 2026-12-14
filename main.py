@@ -21,6 +21,8 @@ def main(argv=None):
     an.add_argument("--out", help="Archivo de salida (por defecto stdout)")
     an.add_argument("--compact", action="store_true")
     an.add_argument("--report", help="Escribe además un informe Markdown en esta ruta")
+    an.add_argument("--tainted", action="store_true",
+                    help="Solo candidatos cuyo argumento se deriva de un parámetro de la entrada")
     s = sub.add_parser("serve", help="Inicia la API local y la interfaz web")
     s.add_argument("--host", default=None)
     s.add_argument("--port", type=int, default=None)
@@ -53,6 +55,9 @@ def main(argv=None):
             return 2
         from engine.static.analyzer import analyze, render_report
         result = analyze(a.target)
+        if a.tainted:
+            result["findings"] = [f for f in result["findings"] if f["tainted"]]
+            result["stats"]["findings"] = len(result["findings"])
         text = json.dumps(result, ensure_ascii=False, indent=None if a.compact else 2)
         if a.out:
             with open(a.out, "w", encoding="utf-8") as f:

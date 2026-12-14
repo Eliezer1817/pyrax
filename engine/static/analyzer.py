@@ -45,6 +45,11 @@ SINKS = {
     "random.choice": ("cripto", "media", "Mersenne Twister no es criptográficamente seguro"),
     "hashlib.md5": ("cripto", "media", "MD5 está roto para firmas y colisiones"),
     "hashlib.sha1": ("cripto", "media", "SHA-1 está roto para firmas y colisiones"),
+    "os.remove": ("destructivo", "media", "borra un archivo: con una ruta de afuera destruye datos ajenos al módulo"),
+    "os.unlink": ("destructivo", "media", "borra un archivo: con una ruta de afuera destruye datos ajenos al módulo"),
+    "os.rmdir": ("destructivo", "media", "borra un directorio con una ruta que puede venir de afuera"),
+    "os.truncate": ("destructivo", "media", "trunca un archivo a la longitud indicada, sin preguntar"),
+    "shutil.rmtree": ("destructivo", "alta", "borra un árbol completo: un .. o un enlace simbólico destruye fuera del destino"),
     "os.chmod": ("permisos", "baja", "permisos amplios sobre archivos compartidos"),
     "os.chown": ("permisos", "baja", "cambio de dueño sobre archivos compartidos"),
 }
@@ -69,8 +74,11 @@ SEVERITY_ORDER = {"alta": 3, "media": 2, "baja": 1}
 LIMITATIONS = [
     "La resolución de llamadas es por nombre, no por tipo: una llamada a un método homónimo "
     "puede atribuirse a la clase equivocada (falsos positivos y negativos).",
-    "No hay seguimiento de datos: alcanzar un sink no prueba que la entrada del atacante llegue "
-    "hasta él. Cada candidato necesita una entrada concreta que lo dispare.",
+    "El flujo de datos es una aproximación por nombre de parámetro: no sigue atributos, "
+    "globales, contenedores ni funciones que devuelven datos. Un sink marcado como contaminado "
+    "puede no ser explotable, y uno sin marcar puede serlo.",
+    "Alcanzar un sink no prueba que la entrada del atacante llegue hasta él: cada candidato "
+    "necesita una entrada concreta que lo dispare (hitos 0.4 y 0.5).",
     "Solo se ven funciones y métodos de nivel de módulo/clase; los anidados y los creados por "
     "reflexión no se resuelven.",
     "Solo cubre código Python: las extensiones nativas (_io, _pickle, _socket, el núcleo en C) "
@@ -102,6 +110,33 @@ def _collect_calls(node, out):
         if isinstance(child, ast.Call):
             out.append(child)
         _collect_calls(child, out)
+
+
+def _param_names(node):
+    """Nombres de todos los parámetros de una función."""
+    a = node.args
+    names = [x.arg for x in a.posonlyargs + a.args + a.kwonlyargs]
+    if a.vararg:
+        names.append(a.vararg.arg)
+    if a.kwarg:
+        names.append(a.kwarg.arg)
+    return set(names)
+
+
+def _derives_from(node, names):
+    """¿El subárbol usa alguno de estos nombres? Aproximación de flujo de datos."""
+    if not names:
+        return False
+    for child in ast.walk(node):
+        if isinstance(child, ast.Name) and child.id in names:
+            return True
+    return False
+
+
+def _score(severity, tainted, depth):
+    """Prioridad: severidad, si el dato viene del llamador, y qué tan cerca está el sink."""
+    base = SEVERITY_ORDER[severity] * (2 if tainted else 1)
+    return round(base / (1 + 0.5 * depth), 2)
 
 
 def _aliases(tree):
@@ -189,7 +224,8 @@ class _ModuleFacts:
                 self._collect(node.body, node.name, qname)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 qname = f"{prefix}.{node.name}"
-                self.funcs[qname] = {"cls": cls, "line": node.lineno,
+                params = _param_names(node)
+                self.funcs[qname] = {"cls": cls, "line": node.lineno, "params": params,
                                      "public": not node.name.startswith("_") and (cls is None or not cls.startswith("_"))}
                 calls = []
                 _collect_calls(node, calls)
@@ -197,12 +233,15 @@ class _ModuleFacts:
                     dotted = _dotted(call.func, self.aliases)
                     if not dotted:
                         continue
+                    arg_tainted = (any(_derives_from(a, params) for a in call.args)
+                                   or any(_derives_from(k.value, params) for k in call.keywords))
                     sink = _sink_of(dotted, call)
                     if sink:
                         self.sinks.append({"function": qname, "sink": sink[0], "line": call.lineno,
-                                           "category": sink[1], "severity": sink[2], "note": sink[3]})
+                                           "category": sink[1], "severity": sink[2], "note": sink[3],
+                                           "tainted": arg_tainted})
                     self.calls.append({"caller": qname, "callee": dotted, "line": call.lineno,
-                                       "external": sink is not None})
+                                       "external": sink is not None, "arg_tainted": arg_tainted})
             elif isinstance(node, (ast.If, ast.Try, ast.With, ast.For, ast.While, ast.AsyncFor,
                                    ast.AsyncWith, ast.Match)):
                 blocks = [getattr(node, "body", [])]
@@ -260,7 +299,7 @@ def analyze_result(result: dict, root: Path):
         for c in f.calls:
             target = f.resolve(c["caller"], c["callee"])
             if target:
-                graph.setdefault(c["caller"], []).append((target, c["line"]))
+                graph.setdefault(c["caller"], []).append((target, c["line"], c["arg_tainted"]))
         for s in f.sinks:
             sinks_by_func.setdefault(s["function"], []).append(s)
 
@@ -268,33 +307,38 @@ def analyze_result(result: dict, root: Path):
     for entry, f in sources.items():
         if not f.funcs[entry]["public"]:
             continue
-        # BFS con camino, hasta MAX_DEPTH
-        queue = [(entry, [entry])]
-        seen = {entry}
+        # BFS con camino y contaminación: los parámetros de una entrada pública son
+        # datos del llamador, y el dato sobrevive mientras cada salto lo propague.
+        queue = [(entry, [entry], True)]
+        seen = {(entry, True)}
         while queue:
-            current, path = queue.pop(0)
+            current, path, tainted = queue.pop(0)
             if len(path) > MAX_DEPTH:
                 continue
             for sink in sinks_by_func.get(current, []):
+                t = bool(tainted and sink["tainted"])
                 findings.append({
                     "entry": entry, "entry_line": f.funcs[entry]["line"],
                     "sink": sink["sink"], "sink_line": sink["line"],
                     "category": sink["category"], "severity": sink["severity"],
                     "note": sink["note"], "depth": len(path) - 1, "path": list(path),
-                    "file": sources[current].rel,
+                    "file": sources[current].rel, "tainted": t,
+                    "score": _score(sink["severity"], t, len(path) - 1),
                 })
-            for target, _line in graph.get(current, []):
-                if target not in seen:
-                    seen.add(target)
-                    queue.append((target, path + [target]))
+            for target, _line, edge_tainted in graph.get(current, []):
+                state = (target, bool(tainted and edge_tainted))
+                if state not in seen:
+                    seen.add(state)
+                    queue.append((target, path + [target], state[1]))
 
-    findings.sort(key=lambda x: (-SEVERITY_ORDER[x["severity"]], x["depth"], x["entry"], x["sink"]))
+    findings.sort(key=lambda x: (-x["score"], -SEVERITY_ORDER[x["severity"]], x["depth"], x["entry"], x["sink"]))
     by_sev = {}
     for x in findings:
         by_sev[x["severity"]] = by_sev.get(x["severity"], 0) + 1
     by_cat = {}
     for x in findings:
         by_cat[x["category"]] = by_cat.get(x["category"], 0) + 1
+    tainted = sum(1 for x in findings if x["tainted"])
 
     return {
         "schema_version": SCHEMA_VERSION,
@@ -302,7 +346,8 @@ def analyze_result(result: dict, root: Path):
         "target": name,
         "stats": {"functions": len(sources), "edges": sum(len(v) for v in graph.values()),
                   "sinks": sum(len(v) for v in sinks_by_func.values()), "findings": len(findings),
-                  "by_severity": dict(sorted(by_sev.items())), "by_category": dict(sorted(by_cat.items()))},
+                  "by_severity": dict(sorted(by_sev.items())), "by_category": dict(sorted(by_cat.items())),
+                  "tainted": tainted, "top_score": findings[0]["score"] if findings else 0},
         "findings": findings,
         "sinks": [dict(s, file=f.rel) for f in facts for s in f.sinks],
         "call_graph": [{"caller": c["caller"], "callee": t, "line": line}
@@ -315,16 +360,20 @@ def analyze_result(result: dict, root: Path):
 def render_report(results, title="PYRAX · informe estático"):
     """Informe Markdown legible a partir de uno o más resultados de analyze()."""
     out = [f"# {title}", "",
-           "Candidatos detectados por alcanzabilidad estática. **No son vulnerabilidades "
-           "confirmadas**: falta la entrada concreta que dispare cada cadena.", ""]
+           "Candidatos detectados por alcanzabilidad estática, ordenados por prioridad. "
+           "**No son vulnerabilidades confirmadas**: falta la entrada concreta que dispare cada cadena.",
+           "", "`dato` = el argumento del sink se deriva de un parámetro de la entrada pública, "
+           "así que el llamador lo controla. Sin esa marca, el sink se llama con datos internos.", ""]
     total = {}
     for r in results:
         for k, v in r["stats"]["by_severity"].items():
             total[k] = total.get(k, 0) + v
-    out += ["| objetivo | funciones | aristas | sinks | candidatos |", "|---|---|---|---|---|"]
+    out += ["| objetivo | funciones | aristas | sinks | candidatos | con dato del llamador |",
+            "|---|---|---|---|---|---|"]
     for r in results:
         s = r["stats"]
-        out.append(f"| `{r['target']}` | {s['functions']} | {s['edges']} | {s['sinks']} | {s['findings']} |")
+        out.append(f"| `{r['target']}` | {s['functions']} | {s['edges']} | {s['sinks']} | "
+                   f"{s['findings']} | {s['tainted']} |")
     out += ["", f"Totales por severidad: " + ", ".join(f"{k} {v}" for k, v in sorted(total.items())) or "sin candidatos", ""]
     for r in results:
         out += [f"## `{r['target']}`", ""]
@@ -333,9 +382,10 @@ def render_report(results, title="PYRAX · informe estático"):
             continue
         for f in r["findings"][:40]:
             chain = " → ".join(p.rsplit(".", 1)[-1] for p in f["path"])
-            out.append(f"- **[{f['severity']}] {f['category']}** · `{f['entry']}` "
-                       f"({f['file']}:{f['entry_line']}) → `{f['sink']}` "
-                       f"({f['file']}:{f['sink_line']}) · profundidad {f['depth']}")
+            marca = " · **dato del llamador**" if f["tainted"] else ""
+            out.append(f"- **[{f['severity']}] {f['category']}** · prioridad {f['score']} · "
+                       f"`{f['entry']}` ({f['file']}:{f['entry_line']}) → `{f['sink']}` "
+                       f"({f['file']}:{f['sink_line']}) · profundidad {f['depth']}{marca}")
             out.append(f"  - cadena: `{chain}`")
             out.append(f"  - {f['note']}")
         if len(r["findings"]) > 40:

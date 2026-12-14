@@ -50,16 +50,40 @@ class SinkFixtureTests(unittest.TestCase):
     def test_schema_and_stats(self):
         self.assertEqual(self.r["schema_version"], "0.2")
         self.assertEqual(self.r["stats"]["findings"], len(self.r["findings"]))
-        self.assertEqual(self.r["stats"]["by_severity"], {"alta": 2, "baja": 1})
+        self.assertEqual(self.r["stats"]["by_severity"], {"alta": 3, "media": 1, "baja": 1})
+        self.assertEqual(self.r["stats"]["tainted"], 4)
         self.assertTrue(self.r["limitations"])
+
+    def test_taint_separates_caller_data_from_constants(self):
+        """El mismo sink cambia de prioridad según si el argumento viene del llamador."""
+        f = {x["entry"]: x for x in self.r["findings"]}
+        self.assertTrue(f["sink_pkg.Handler.handle"]["tainted"])
+        self.assertTrue(f["sink_pkg.public_borra"]["tainted"])
+        self.assertFalse(f["sink_pkg.public_constante"]["tainted"])
+        self.assertGreater(f["sink_pkg.Handler.handle"]["score"],
+                           f["sink_pkg.public_constante"]["score"])
+
+    def test_taint_propagates_through_calls(self):
+        f = next(x for x in self.by_entry["sink_pkg.public_entry"] if x["sink"] == "eval")
+        self.assertTrue(f["tainted"])
+        self.assertGreater(f["score"], 3.0)
+
+    def test_destructive_category(self):
+        f = self.by_entry["sink_pkg.public_borra"][0]
+        self.assertEqual((f["sink"], f["category"]), ("os.remove", "destructivo"))
 
     def test_deterministic(self):
         again = analyze_result(explore("sink_pkg", FIX, origin="fixture"), FIX)
         self.assertEqual(json.dumps(self.r, sort_keys=True), json.dumps(again, sort_keys=True))
 
-    def test_severity_sorted_first(self):
-        sev = [f["severity"] for f in self.r["findings"]]
-        self.assertEqual(sev, sorted(sev, key=lambda s: {"alta": 0, "media": 1, "baja": 2}[s]))
+    def test_sorted_by_priority(self):
+        scores = [f["score"] for f in self.r["findings"]]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+
+    def test_tainted_only_filter(self):
+        only = [f for f in self.r["findings"] if f["tainted"]]
+        self.assertEqual(len(only), 4)
+        self.assertTrue(all(f["tainted"] for f in only))
 
 
 class StdlibAnalysisTests(unittest.TestCase):
@@ -87,6 +111,13 @@ class AnalyzerCliTests(unittest.TestCase):
         p = self.run_cli("analyze", "json", "--compact")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(json.loads(p.stdout)["schema_version"], "0.2")
+
+    def test_tainted_flag_filters(self):
+        p = self.run_cli("analyze", "pathlib", "--compact", "--tainted")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        j = json.loads(p.stdout)
+        self.assertTrue(all(f["tainted"] for f in j["findings"]))
+        self.assertEqual(j["stats"]["findings"], len(j["findings"]))
 
     def test_disallowed_target(self):
         self.assertEqual(self.run_cli("analyze", "sys").returncode, 2)
