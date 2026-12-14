@@ -10,6 +10,7 @@ PROFILES = {
     "shutil": "Copias, empaquetado y extracción de archivos comprimidos.",
     "subprocess": "Creación de procesos y manejo de argumentos.",
     "asyncio": "Concurrencia, cancelación, estado y orden de eventos.",
+    "http": "Servidor HTTP y CGI: rutas de la petición que terminan en ejecución de procesos.",
 }
 
 

@@ -22,8 +22,9 @@ Escala de cuatro niveles. `base` es la gravedad del sink en el catálogo; el niv
 | `shutil` | común (12) | 47 | 10 | 13 | 11 | 0 | 10 | 3 | 0 |
 | `subprocess` | común (28) | 57 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `asyncio` | nicho (3) | 952 | 4 | 2 | 1 | 0 | 1 | 1 | 0 |
+| `http` | común (15) | 236 | 2 | 6 | 0 | 0 | 3 | 0 | 3 |
 
-Totales: critico 2, alto 17, medio 18, bajo 4
+Totales: critico 2, alto 20, medio 18, bajo 7
 
 ## `os`
 
@@ -219,6 +220,33 @@ Sin candidatos: ninguna función pública alcanza un sink del catálogo.
   - TOCTOU: entre el nombre y el uso otro proceso puede crear el archivo
   - nivel: base medio → medio (sin dato del llamador)
 
+## `http`
+
+- **[ALTO] shell** · prioridad 3.75 · `http.server.CGIHTTPRequestHandler.run_cgi` (http/server.py:1057) → `os.execve` (http/server.py:1195) · profundidad 0 · dato de atributo
+  - cadena: `run_cgi`
+  - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
+  - nivel: base critico → alto (sin dato del llamador; -1 sink crítico alimentado con datos internos)
+- **[ALTO] shell** · prioridad 2.5 · `http.server.CGIHTTPRequestHandler.do_POST` (http/server.py:999) → `os.execve` (http/server.py:1195) · profundidad 1 · dato de atributo
+  - cadena: `do_POST → run_cgi`
+  - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
+  - nivel: base critico → alto (sin dato del llamador; -1 sink crítico alimentado con datos internos)
+- **[ALTO] shell** · prioridad 2.5 · `http.server.CGIHTTPRequestHandler.send_head` (http/server.py:1013) → `os.execve` (http/server.py:1195) · profundidad 1 · dato de atributo
+  - cadena: `send_head → run_cgi`
+  - os.exec* reemplaza el proceso; con argumentos externos permite ejecución arbitraria
+  - nivel: base critico → alto (sin dato del llamador; -1 sink crítico alimentado con datos internos)
+- **[BAJO] shell** · prioridad 1.25 · `http.server.CGIHTTPRequestHandler.run_cgi` (http/server.py:1057) → `subprocess.Popen` (http/server.py:1217) · profundidad 0 · dato de atributo
+  - cadena: `run_cgi`
+  - sin shell=True el riesgo baja: requiere argv armado con entrada externa
+  - nivel: base bajo → bajo (sin dato del llamador)
+- **[BAJO] shell** · prioridad 0.83 · `http.server.CGIHTTPRequestHandler.do_POST` (http/server.py:999) → `subprocess.Popen` (http/server.py:1217) · profundidad 1 · dato de atributo
+  - cadena: `do_POST → run_cgi`
+  - sin shell=True el riesgo baja: requiere argv armado con entrada externa
+  - nivel: base bajo → bajo (sin dato del llamador)
+- **[BAJO] shell** · prioridad 0.83 · `http.server.CGIHTTPRequestHandler.send_head` (http/server.py:1013) → `subprocess.Popen` (http/server.py:1217) · profundidad 1 · dato de atributo
+  - cadena: `send_head → run_cgi`
+  - sin shell=True el riesgo baja: requiere argv armado con entrada externa
+  - nivel: base bajo → bajo (sin dato del llamador)
+
 
 ## Por qué el alcance cambia el nivel
 
@@ -251,6 +279,20 @@ objetivo, y lo usa para subir un nivel cuando el alcance es extendido (30 import
 
 `os` encabeza con 190, y por eso `os.popen` con datos del llamador queda **crítico** y no
 solo alto: ejecución de código, entrada del llamador y 190 módulos que dependen del módulo.
+
+## El caso de `http`: la ruta de la petición llega a `os.execve`
+
+`http.server.CGIHTTPRequestHandler.run_cgi` arma el nombre del script a partir de la URL
+(`self.cgi_info` → `translate_path`) y lo ejecuta con `os.execve(scriptfile, args, env)`.
+Es alcanzable desde `do_POST` y `send_head`, o sea que la ruta la elige quien hace la
+petición. No es un bug: es la función del módulo CGI, la documentación avisa que no es
+seguro y desde 3.14 está marcado como obsoleto. Pero es la superficie de mayor impacto que
+hay en la capa Python de la biblioteca estándar.
+
+PYRAX lo deja en **alto** y no en crítico porque el dato llega por un atributo
+(`self.path`), no por un parámetro, y el nivel solo sube con datos de parámetro. Por eso el
+hallazgo lleva la marca aparte `via_atributo`, que no cambia el nivel pero deja el caso a la
+vista. Sigue en 3.14, con aviso de obsolescencia.
 
 **Límite honesto de la métrica:** mide dependencias *dentro* de la biblioteca estándar, no
 popularidad real. `csv` aparece con 1 importador, pero lo usan miles de aplicaciones web

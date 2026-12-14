@@ -74,7 +74,7 @@ async function renderMetrics() {
   $("#ch-top").innerHTML = `<table class="tbl"><thead><tr><th>nivel</th><th>cadena</th><th>sink</th><th>objetivo</th><th>prioridad</th></tr></thead><tbody>${
     o.top.map((f) => `<tr>
       <td><span class="pill ${f.severity}">${f.severity}</span></td>
-      <td class="mono">${esc(f.path.map((x) => x.split(".").pop()).join(" → "))}${f.tainted ? '<span class="tagd">dato</span>' : ""}</td>
+      <td class="mono">${esc(f.path.map((x) => x.split(".").pop()).join(" → "))}${f.tainted ? '<span class="tagd">dato</span>' : ""}${f.via_atributo ? '<span class="tagd">attr</span>' : ""}</td>
       <td class="mono">${esc(f.sink)}</td>
       <td>${esc(f.target)}</td>
       <td><span class="sbar"><i style="width:${(f.score / maxScore * 100).toFixed(0)}%;background:${LEVEL_COLOR[f.severity]}"></i></span><b>${f.score}</b></td>

@@ -85,9 +85,10 @@ REACH_WEIGHT = {"nicho": 1.0, "común": 1.25, "extendido": 1.5}
 LIMITATIONS = [
     "La resolución de llamadas es por nombre, no por tipo: una llamada a un método homónimo "
     "puede atribuirse a la clase equivocada (falsos positivos y negativos).",
-    "El flujo de datos es una aproximación por nombre de parámetro: no sigue atributos, "
-    "globales, contenedores ni funciones que devuelven datos. Un sink marcado como contaminado "
-    "puede no ser explotable, y uno sin marcar puede serlo.",
+    "El flujo de datos sigue parámetros y, como señal aparte, atributos de self (campo "
+    "'via_atributo', que no altera el nivel). No sigue globales, contenedores, funciones que "
+    "devuelven datos ni estado entre objetos: un sink marcado puede no ser explotable, y uno "
+    "sin marcar puede serlo.",
     "Alcanzar un sink no prueba que la entrada del atacante llegue hasta él: cada candidato "
     "necesita una entrada concreta que lo dispare (hitos 0.4 y 0.5).",
     "Solo se ven funciones y métodos de nivel de módulo/clase; los anidados y los creados por "
@@ -181,6 +182,35 @@ def _param_names(node):
     if a.kwarg:
         names.append(a.kwarg.arg)
     return set(names)
+
+
+def _has_self_attr(node):
+    """¿El subárbol lee un atributo de self (self.path, self.headers...)? """
+    return any(isinstance(c, ast.Attribute) and isinstance(c.value, ast.Name) and c.value.id == "self"
+               for c in ast.walk(node))
+
+
+def _self_derived(node):
+    """Variables locales que se calculan a partir de self.<algo>, con punto fijo corto."""
+    asignaciones = []
+    for child in ast.walk(node):
+        if isinstance(child, ast.Assign):
+            for target in child.targets:
+                if isinstance(target, ast.Name):
+                    asignaciones.append((target.id, child.value))
+        elif isinstance(child, ast.AnnAssign) and isinstance(child.target, ast.Name) and child.value:
+            asignaciones.append((child.target.id, child.value))
+        elif isinstance(child, ast.For) and isinstance(child.target, ast.Name):
+            asignaciones.append((child.target.id, child.iter))
+    derivadas = set()
+    for _ in range(4):
+        for nombre, valor in asignaciones:
+            if nombre in derivadas:
+                continue
+            if _has_self_attr(valor) or any(
+                    isinstance(n, ast.Name) and n.id in derivadas for n in ast.walk(valor)):
+                derivadas.add(nombre)
+    return derivadas
 
 
 def _derives_from(node, names):
@@ -285,6 +315,7 @@ class _ModuleFacts:
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 qname = f"{prefix}.{node.name}"
                 params = _param_names(node)
+                desde_self = _self_derived(node)
                 self.funcs[qname] = {"cls": cls, "line": node.lineno, "params": params,
                                      "public": not node.name.startswith("_") and (cls is None or not cls.startswith("_"))}
                 calls = []
@@ -295,11 +326,15 @@ class _ModuleFacts:
                         continue
                     arg_tainted = (any(_derives_from(a, params) for a in call.args)
                                    or any(_derives_from(k.value, params) for k in call.keywords))
+                    arg_attr = any(_has_self_attr(a) or _derives_from(a, desde_self)
+                                   for a in call.args) or any(
+                        _has_self_attr(k.value) or _derives_from(k.value, desde_self)
+                        for k in call.keywords)
                     sink = _sink_of(dotted, call)
                     if sink:
                         self.sinks.append({"function": qname, "sink": sink[0], "line": call.lineno,
                                            "category": sink[1], "severity": sink[2], "note": sink[3],
-                                           "tainted": arg_tainted})
+                                           "tainted": arg_tainted, "via_atributo": arg_attr})
                     self.calls.append({"caller": qname, "callee": dotted, "line": call.lineno,
                                        "external": sink is not None, "arg_tainted": arg_tainted})
             elif isinstance(node, (ast.If, ast.Try, ast.With, ast.For, ast.While, ast.AsyncFor,
@@ -391,6 +426,7 @@ def analyze_result(result: dict, root: Path):
                     "base_severity": sink["severity"], "rubric": motivo,
                     "note": sink["note"], "depth": len(path) - 1, "path": list(path),
                     "file": sources[current].rel, "tainted": t,
+                    "via_atributo": bool(sink.get("via_atributo")),
                     "score": _score(nivel, t, len(path) - 1, reach_label),
                 })
             for target, _line, edge_tainted in graph.get(current, []):
@@ -501,6 +537,7 @@ def render_report(results, title="PYRAX · informe estático"):
         for f in r["findings"][:40]:
             chain = " → ".join(p.rsplit(".", 1)[-1] for p in f["path"])
             marca = " · **dato del llamador**" if f["tainted"] else ""
+            marca += " · dato de atributo" if f.get("via_atributo") else ""
             out.append(f"- **[{f['severity'].upper()}] {f['category']}** · prioridad {f['score']} · "
                        f"`{f['entry']}` ({f['file']}:{f['entry_line']}) → `{f['sink']}` "
                        f"({f['file']}:{f['sink_line']}) · profundidad {f['depth']}{marca}")
