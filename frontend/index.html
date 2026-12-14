@@ -27,6 +27,16 @@
       <div class="panel detail-panel"><h2>Detalles del Elemento</h2><div id="detail" class="empty">Seleccione un elemento del árbol.</div></div>
       <div class="panel status-panel"><h2>Estado del Análisis</h2><div id="status"></div></div>
     </section>
+    <section class="run-grid" id="view-run" hidden>
+      <div class="panel">
+        <h2>Ejecución dinámica · <span id="run-target" class="mono">—</span></h2>
+        <select id="sample" aria-label="Ejemplo"></select>
+        <textarea id="code" spellcheck="false" aria-label="Código a ejecutar"></textarea>
+        <div class="row"><button id="runbtn" class="primary">▶ Ejecutar</button><span id="runmeta" class="empty"></span></div>
+        <p class="hint">Corre en un subproceso aislado (5 s, 512 MB, directorio temporal). <code>m</code> es el módulo objetivo; si escribes una expresión, su valor aparece como resultado. Es contención, no un sandbox de seguridad: ejecuta solo código propio.</p>
+      </div>
+      <div class="panel"><h2>Resultado</h2><div id="runout" class="empty">Aún no has ejecutado nada.</div></div>
+    </section>
     <section class="panel pending" id="view-pending" hidden></section>
     <section class="panel monitor">
       <div class="mtabs" id="mtabs"></div>

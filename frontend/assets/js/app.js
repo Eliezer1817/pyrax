@@ -1,7 +1,7 @@
-// PYRAX · interfaz (hito 0.1). Solo muestra datos reales de la API; sin datos => estados vacíos.
+// PYRAX · interfaz (hitos 0.1 y 0.3). Solo muestra datos reales de la API; sin datos => estados vacíos.
 const $ = (s) => document.querySelector(s);
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const state = { target: null, data: null, kids: new Map(), byId: new Map(), open: new Set(), sel: null, q: "", loadedMs: null, log: [] };
+const state = { target: null, data: null, kids: new Map(), byId: new Map(), open: new Set(), sel: null, q: "", loadedMs: null, log: [], samples: [], lastRun: null };
 
 const NAV = ["Inicio", "Explorador", "Análisis Estático", "Análisis Dinámico", "Correlación", "Hallazgos", "Reportes", "Configuración"];
 const TABS = [["Estructura", 0.1], ["Análisis estático", 0.2], ["Traza dinámica", 0.3], ["Correlación", 0.4], ["Evidencias", 0.5]];
@@ -9,36 +9,54 @@ const MTABS = ["Monitor de Ejecución", "Consola", "Resultados", "Gráficos"];
 let tab = 0, mtab = 1, nav = 1;
 
 function log(msg) { state.log.push(`${new Date().toLocaleTimeString()}  ${msg}`); if (mtab === 1) renderMonitor(); }
-async function api(path) {
+async function api(path, opts) {
   const t0 = performance.now();
-  const r = await fetch(path);
-  const j = await r.json();
-  log(`GET ${path} -> ${r.status} (${Math.round(performance.now() - t0)} ms)`);
+  const r = await fetch(path, opts);
+  const text = await r.text();
+  let j;
+  try { j = JSON.parse(text); } catch { j = { error: `respuesta no JSON de la API (HTTP ${r.status})` }; }
+  log(`${opts && opts.method ? opts.method : "GET"} ${path} -> ${r.status} (${Math.round(performance.now() - t0)} ms)`);
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
+}
+
+function viewOf() {
+  if (tab === 2 || nav === 3) return "run";
+  if (tab === 0 && [0, 1].includes(nav)) return "structure";
+  return "pending";
 }
 
 function renderChrome() {
   $("#side").innerHTML = NAV.map((n, i) => `<button class="${i === nav ? "on" : ""}" data-i="${i}">${n}</button>`).join("");
   $("#tabs").innerHTML = TABS.map(([n], i) => `<button class="${i === tab ? "on" : ""}" data-i="${i}">${n}</button>`).join("");
   $("#mtabs").innerHTML = MTABS.map((n, i) => `<button class="${i === mtab ? "on" : ""}" data-i="${i}">${n}</button>`).join("");
-  const structure = tab === 0 && [0, 1].includes(nav);
-  $("#view-structure").hidden = !structure;
-  $("#view-pending").hidden = structure;
-  if (!structure) {
+  const v = viewOf();
+  $("#view-structure").hidden = v !== "structure";
+  $("#view-run").hidden = v !== "run";
+  $("#view-pending").hidden = v !== "pending";
+  if (v === "pending") {
     const name = tab !== 0 ? TABS[tab][0] : NAV[nav];
-    const ms = tab !== 0 ? TABS[tab][1] : { 2: 0.2, 3: 0.3, 4: 0.4, 5: 0.5, 6: 0.6, 7: 0.6 }[nav];
+    const ms = tab !== 0 ? TABS[tab][1] : { 2: 0.2, 4: 0.4, 5: 0.5, 6: 0.6, 7: 0.6 }[nav];
     $("#view-pending").innerHTML = `<h2>${esc(name)}</h2><p>Sin ejecutar. Esta función llega en el hito ${ms}; hasta entonces no se muestran datos.</p>`;
   }
+  if (v === "run") { $("#run-target").textContent = state.target || "—"; $("#run-target").className = "mono"; }
 }
 $("#side").onclick = (e) => { const b = e.target.closest("button"); if (b) { nav = +b.dataset.i; tab = nav === 2 ? 1 : nav === 3 ? 2 : nav === 4 ? 3 : 0; renderChrome(); } };
 $("#tabs").onclick = (e) => { const b = e.target.closest("button"); if (b) { tab = +b.dataset.i; if (tab === 0) nav = 1; renderChrome(); } };
 $("#mtabs").onclick = (e) => { const b = e.target.closest("button"); if (b) { mtab = +b.dataset.i; renderChrome(); renderMonitor(); } };
 
 function renderMonitor() {
-  const el = $("#mbody");
-  if (mtab === 1) { el.innerHTML = state.log.map((l) => `<div class="l">${esc(l)}</div>`).join("") || "Sin actividad."; el.scrollTop = el.scrollHeight; }
-  else el.innerHTML = `<div>Sin ejecutar — el análisis dinámico llega en el hito 0.3. No hay eventos reales que mostrar.</div>`;
+  const el = $("#mbody"), r = state.lastRun;
+  if (mtab === 1) {
+    el.innerHTML = state.log.map((l) => `<div class="l">${esc(l)}</div>`).join("") || "Sin actividad.";
+    el.scrollTop = el.scrollHeight;
+  } else if (mtab === 0) {
+    el.innerHTML = r ? (r.events.length ? r.events.map((e) => `<div class="l ${e.event}">${"  ".repeat(Math.min(e.depth, 12))}${e.event === "call" ? "→" : e.event === "return" ? "←" : "✗"} ${esc(e.func)} <span class="empty">${esc(e.file)}:${e.line}${e.type ? " · " + esc(e.type) : ""}</span></div>`).join("") + (r.events_truncated ? `<div class="l empty">… eventos truncados</div>` : "") : "Sin eventos registrados.") : `<div>Sin ejecutar — pulsa ▶ Ejecutar en «Traza dinámica». No hay eventos reales que mostrar.</div>`;
+  } else if (mtab === 2) {
+    el.innerHTML = r ? `<div class="l">estado: ${esc(r.status)} · ${r.duration_ms} ms · cpu ${r.resource.cpu_ms} ms · rss ${r.resource.max_rss_mb} MB</div><div class="l">resultado: ${esc(r.result ?? "—")}</div><div class="l">stdout: ${esc(r.stdout || "—")}</div>` : `<div>Sin resultados todavía.</div>`;
+  } else {
+    el.innerHTML = `<div>Sin ejecutar — los gráficos llegan en el hito 0.4.</div>`;
+  }
 }
 
 function index(data) {
@@ -96,6 +114,7 @@ async function select(id) {
   const mod = state.data.modules.find((m) => m.module_id === s.module_id);
   const imports = s.kind === "module" || s.kind === "package" ? mod.imports : [];
   const counts = {}; kids.forEach((k) => (counts[k.kind] = (counts[k.kind] || 0) + 1));
+  const short = s.qualified_name.replace(`${s.module_id}.`, "");
   $("#detail").className = "";
   $("#detail").innerHTML = `
     <div><b>${esc(s.qualified_name)}</b> <span class="badge ${s.confidence < 1 ? "w" : ""}">confianza ${s.confidence}${s.conditional ? " · condicional" : ""}</span></div>
@@ -108,9 +127,12 @@ async function select(id) {
     <dt>Contiene</dt><dd>${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(", ") || "—"}</dd>
     ${imports.length ? `<dt>Importa</dt><dd>${imports.length} (${esc([...new Set(imports.map((i) => i.module || "."))].slice(0, 12).join(", "))}${imports.length > 12 ? "…" : ""})</dd>` : ""}
     <dt>Llamadas</dt><dd class="empty">sin analizar (hito 0.2)</dd></dl>
+    ${["function", "method", "class"].includes(s.kind) ? `<button id="gorun" class="link">▶ Ejecutar <code>m.${esc(short)}</code></button>` : ""}
     <p>${s.doc ? esc(s.doc) : '<span class="empty">Sin docstring.</span>'}</p>
     ${mod.parse_error ? `<p class="badge w">Error de parseo: ${esc(mod.parse_error)}</p>` : ""}
     <div id="src" class="empty">Cargando fuente…</div>`;
+  const go = $("#gorun");
+  if (go) go.onclick = () => openRun(`m.${short}`);
   try {
     const r = await api(`/api/source?target=${encodeURIComponent(state.target)}&symbol_id=${encodeURIComponent(id)}`);
     if (state.sel !== id) return;
@@ -119,12 +141,56 @@ async function select(id) {
   } catch (err) { $("#src").textContent = "No se pudo leer el fuente: " + err.message; }
 }
 
+function openRun(code) {
+  nav = 3; tab = 2; renderChrome();
+  if (code) $("#code").value = code;
+  $("#code").focus();
+}
+
+function renderSamples() {
+  $("#sample").innerHTML = state.samples.map((s, i) => `<option value="${i}">${esc(s.name)}</option>`).join("");
+  $("#code").value = state.samples.length ? state.samples[0].code : "m";
+}
+$("#sample").onchange = (e) => { const s = state.samples[+e.target.value]; if (s) $("#code").value = s.code; };
+
+function renderRun() {
+  const r = state.lastRun, out = $("#runout");
+  if (!r) return;
+  out.className = "";
+  const ok = r.ok;
+  out.innerHTML = `
+    <div><span class="badge ${ok ? "" : "w"}">${ok ? "ok" : esc(r.status)}</span> <span class="empty">${r.duration_ms} ms · cpu ${r.resource.cpu_ms} ms · rss ${r.resource.max_rss_mb} MB · ${r.events.length} eventos${r.events_truncated ? " (truncados)" : ""}</span></div>
+    <dl><dt>Objetivo</dt><dd>${esc(r.target)}</dd><dt>Límites</dt><dd>${r.limits.timeout_s} s · ${r.limits.mem_mb} MB</dd></dl>
+    <dt>Resultado</dt><pre class="out">${esc(r.result ?? "—")}</pre>
+    ${r.stdout ? `<dt>stdout</dt><pre>${esc(r.stdout)}</pre>` : ""}
+    ${r.stderr ? `<dt>stderr</dt><pre>${esc(r.stderr)}</pre>` : ""}
+    ${r.exception ? `<dt>Excepción</dt><pre class="err">${esc(r.exception.type)}: ${esc(r.exception.message)}${r.exception.line ? `\nlínea ${r.exception.line}` : ""}</pre>` : ""}
+    <p class="hint">${esc(r.sandbox || "")}</p>`;
+}
+
+async function execute() {
+  const code = $("#code").value;
+  if (!state.target) return;
+  $("#runbtn").disabled = true; $("#runmeta").textContent = "Ejecutando…";
+  try {
+    state.lastRun = await api("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: state.target, code, timeout: 5 }) });
+    renderRun(); renderStatus(); mtab = 0; renderChrome(); renderMonitor();
+  } catch (e) { $("#runout").className = "empty"; $("#runout").textContent = "Error: " + e.message; }
+  finally { $("#runbtn").disabled = false; $("#runmeta").textContent = ""; }
+}
+$("#runbtn").onclick = execute;
+
 function renderStatus() {
-  const d = state.data;
-  const phases = [["Exploración estructural", !!d], ["Análisis estático", false], ["Ejecución dinámica", false], ["Correlación", false], ["Verificación", false]];
+  const d = state.data, r = state.lastRun;
+  const phases = [["Exploración estructural", !!d, ""], ["Análisis estático", false, ""],
+    ["Ejecución dinámica", !!(r && r.ok), r && !r.ok ? `con error (${r.status})` : ""],
+    ["Correlación", false, ""], ["Verificación", false, ""]];
   const done = phases.filter((p) => p[1]).length;
   $("#status").innerHTML = `<div>${done} de ${phases.length} fases completadas</div><div class="bar"><b style="width:${(done / phases.length) * 100}%"></b></div>` +
-    phases.map(([n, ok]) => `<div class="ph ${ok ? "done" : ""}"><i></i>${n}${ok ? "" : ' <span class="empty">· sin ejecutar</span>'}</div>`).join("") +
+    phases.map(([n, ok, note]) => `<div class="ph ${ok ? "done" : ""}"><i></i>${n}${ok ? "" : ` <span class="empty">· ${note || "sin ejecutar"}</span>`}</div>`).join("") +
+    (r ? `<hr style="border-color:#12508a"><dl><dt>Última ejecución</dt><dd>${esc(r.status)} · ${r.duration_ms} ms</dd>
+      <dt>Eventos</dt><dd>${r.events.length}${r.events_truncated ? " (truncados)" : ""}</dd>
+      <dt>Aislamiento</dt><dd>subproceso + límites</dd></dl>` : "") +
     (d ? `<hr style="border-color:#12508a"><dl><dt>Módulos</dt><dd>${d.stats.modules}</dd><dt>Símbolos</dt><dd>${d.stats.symbols}</dd>
     <dt>Python</dt><dd>${esc(d.python.implementation)} ${esc(d.python.version)}</dd><dt>Exploración</dt><dd>${state.loadedMs} ms</dd></dl>
     <details><summary>Limitaciones</summary><ul>${d.limitations.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></details>
@@ -132,7 +198,7 @@ function renderStatus() {
 }
 
 async function load(target) {
-  state.target = target; state.sel = null; state.q = ""; $("#search").value = ""; state.open = new Set();
+  state.target = target; state.sel = null; state.q = ""; $("#search").value = ""; state.open = new Set(); state.lastRun = null;
   $("#detail").className = "empty"; $("#detail").textContent = "Seleccione un elemento del árbol.";
   $("#tree").innerHTML = `<div class="empty">Explorando ${esc(target)}…</div>`;
   const t0 = performance.now();
@@ -143,6 +209,10 @@ async function load(target) {
     (state.kids.get("") || []).forEach((s) => state.open.add(s.symbol_id));
   } catch (e) { state.data = null; $("#tree").innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`; }
   if (state.data) renderTree();
+  try {
+    state.samples = (await api(`/api/samples?target=${encodeURIComponent(target)}`)).samples;
+    renderSamples();
+  } catch (e) { state.samples = []; }
   renderStatus();
 }
 

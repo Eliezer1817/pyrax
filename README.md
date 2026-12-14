@@ -1,8 +1,10 @@
 # PYRAX · Python Runtime & Analysis eXplorer
 
-Estado: **hito 0.1 · Explorador**. Descubre módulos y símbolos de la biblioteca estándar leyendo el
-fuente con `ast` (nunca importa ni ejecuta el código objetivo), emite JSON estable (`schema_version` 0.1),
-y lo muestra en una interfaz web. Las fases dinámica, correlación y verificación aparecen como «sin ejecutar».
+Estado: **hitos 0.1 (explorador) y 0.3 (ejecución)**. Descubre módulos y símbolos de la biblioteca
+estándar leyendo el fuente con `ast` (nunca importa el objetivo en el proceso del servidor), emite JSON
+estable (`schema_version` 0.1), y ejecuta código del usuario en un subproceso aislado capturando la traza
+de llamadas, excepciones, stdout y resultado (`schema_version` 0.3). El análisis estático (0.2), la
+correlación (0.4) y la verificación aparecen como «sin ejecutar».
 
 ## Uso
 ```
@@ -11,10 +13,20 @@ python main.py explore pathlib --out pathlib.json
 python main.py serve            # http://127.0.0.1:8000  (PYRAX_HOST / PYRAX_PORT)
 python -m unittest discover -s tests -t .
 ```
+
+En la interfaz, pestaña **Traza dinámica** (o menú *Análisis Dinámico*): elige un ejemplo o escribe una
+expresión, pulsa **▶ Ejecutar** y revisa resultado, stdout, excepción y eventos en el Monitor de Ejecución.
+
+Ejecución aislada: subproceso `python -I -B`, directorio temporal como cwd, entorno vacío, límites
+`RLIMIT_CPU/AS/FSIZE` y tiempo de pared (5 s por defecto, máx. 15 s). **Es contención, no un sandbox de
+seguridad**: el código ejecutado tiene los mismos permisos que el usuario que lanza PYRAX. Ejecuta solo
+código propio.
 Solo biblioteca estándar de Python (≥3.10), sin dependencias; apto para Termux.
 
 ## Limitaciones
 - Solo definiciones estáticas de módulo/clase; no funciones anidadas, reflexión ni extensiones nativas.
 - Los símbolos dentro de `if/try` se marcan condicionales (confianza 0.6).
-- Sin relaciones de llamadas (hito 0.2). Se analiza la stdlib del intérprete que ejecuta PYRAX.
+- Sin relaciones de llamadas estáticas (hito 0.2). Se analiza la stdlib del intérprete que ejecuta PYRAX.
+- La traza dinámica solo cubre marcos del código del usuario y del módulo objetivo (no las librerías que importa).
+- No hay aislamiento de red: el código ejecutado puede abrir conexiones si el entorno lo permite.
 - La API escucha en 127.0.0.1 por defecto y no tiene autenticación; no la exponga a redes no confiables.

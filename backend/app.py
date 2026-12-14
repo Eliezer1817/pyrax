@@ -1,6 +1,7 @@
 """API local de PYRAX (solo biblioteca estándar). Sirve datos reales del motor y la interfaz web.
 
-No ejecuta ni importa código objetivo: solo llama al explorador estático.
+El explorador estático nunca importa el objetivo; la ejecución (hito 0.3) corre en un
+subproceso aparte con límites, nunca dentro de este proceso.
 """
 import json
 import mimetypes
@@ -10,6 +11,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from engine.discovery.explorer import PYRAX_VERSION, TargetError, explore_stdlib, read_source
+from engine.dynamic.runner import RunError, run_code
+from targets.stdlib.samples import samples_for
 from targets.stdlib.profiles import PROFILES, list_profiles
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
@@ -32,6 +35,11 @@ def route_api(path, query):
         return {"targets": list_profiles()}
     if path == "/api/explore":
         return get_result(query.get("target", [""])[0])
+    if path == "/api/samples":
+        target = query.get("target", [""])[0]
+        if target not in PROFILES:
+            raise TargetError(f"Objetivo no permitido: {target!r}")
+        return {"target": target, "samples": samples_for(target)}
     if path == "/api/source":
         res = get_result(query.get("target", [""])[0])
         return read_source(res, query.get("symbol_id", [""])[0])
@@ -72,6 +80,24 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        if urlparse(self.path).path != "/api/run":
+            return self._json(404, {"error": "No encontrado"})
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0 or length > 64 * 1024:
+            return self._json(400, {"error": "Cuerpo inválido"})
+        try:
+            body = json.loads(self.rfile.read(length))
+            out = run_code(body.get("target", ""), body.get("code", ""), body.get("timeout", 5))
+        except (json.JSONDecodeError, RunError, AttributeError, TypeError) as e:
+            return self._json(400, {"error": str(e)})
+        except Exception as e:  # noqa: BLE001
+            return self._json(500, {"error": f"{type(e).__name__}: {e}"})
+        return self._json(200, out)
 
     def log_message(self, fmt, *args):
         pass
