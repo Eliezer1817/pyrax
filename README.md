@@ -5,6 +5,8 @@ estándar leyendo el fuente con `ast` (nunca importa el objetivo en el proceso d
 estable (`schema_version` 0.1), y ejecuta código del usuario en un subproceso aislado capturando la traza
 de llamadas, excepciones, stdout y resultado (`schema_version` 0.3). La correlación (0.4) y la verificación aparecen como «sin ejecutar».
 
+![Panel de métricas](docs/panel-metricas.png)
+
 La pestaña **Análisis estático** es el panel de métricas: volumen analizado (objetivos,
 módulos, funciones, aristas, sinks), distribución por nivel en cuatro escalones, candidatos
 y alcance por objetivo, categorías de riesgo y los hallazgos mejor rankeados con su cadena
