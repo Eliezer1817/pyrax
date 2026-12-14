@@ -13,13 +13,13 @@ Escala de cuatro niveles. `base` es la gravedad del sink en el catálogo; el niv
 
 | objetivo | alcance | funciones | sinks | candidatos | con dato | critico | alto | medio | bajo |
 |---|---|---|---|---|---|---|---|---|---|
-| `os` | extendido (190) | 61 | 2 | 9 | 9 | 9 | 0 | 0 | 0 |
+| `os` | extendido (190) | 61 | 2 | 8 | 8 | 8 | 0 | 0 | 0 |
 | `pathlib` | común (8) | 117 | 3 | 4 | 4 | 0 | 2 | 2 | 0 |
 | `pickle` | común (9) | 124 | 2 | 2 | 2 | 2 | 0 | 0 | 0 |
 | `json` | común (5) | 23 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `zipfile` | común (5) | 117 | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
-| `tarfile` | nicho (3) | 134 | 4 | 19 | 14 | 0 | 4 | 11 | 4 |
-| `shutil` | común (12) | 47 | 10 | 14 | 12 | 0 | 11 | 3 | 0 |
+| `tarfile` | nicho (3) | 134 | 4 | 18 | 13 | 0 | 4 | 10 | 4 |
+| `shutil` | común (12) | 47 | 10 | 6 | 6 | 0 | 5 | 1 | 0 |
 | `subprocess` | común (28) | 57 | 0 | 4 | 4 | 0 | 4 | 0 | 0 |
 | `asyncio` | nicho (3) | 952 | 4 | 2 | 1 | 0 | 1 | 1 | 0 |
 | `http` | común (15) | 236 | 2 | 6 | 0 | 0 | 3 | 0 | 3 |
@@ -35,7 +35,7 @@ Escala de cuatro niveles. `base` es la gravedad del sink en el catálogo; el niv
 | `xml.sax` | nicho (3) | 187 | 1 | 3 | 0 | 0 | 0 | 3 | 0 |
 | `xml.dom.minidom` | nicho (2) | 215 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-Totales: critico 11, alto 25, medio 21, bajo 7
+Totales: critico 10, alto 19, medio 18, bajo 7
 
 ## `os`
 
@@ -68,10 +68,6 @@ Totales: critico 11, alto 25, medio 21, bajo 7
   - pasa la cadena a /bin/sh con shell=True; verificado que ejecuta el segundo comando
   - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido; la API pública es el sink)
 - **[CRITICO] shell** · prioridad 12.0 · `os.popen` (os.py:978) → `subprocess.Popen` (os.py:987) · profundidad 0 · **dato del llamador**
-  - cadena: `popen`
-  - shell=True con argumentos externos es inyección de comandos
-  - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido)
-- **[CRITICO] shell** · prioridad 12.0 · `os.popen` (os.py:978) → `subprocess.Popen` (os.py:993) · profundidad 0 · **dato del llamador**
   - cadena: `popen`
   - shell=True con argumentos externos es inyección de comandos
   - nivel: base critico → critico (+1 el argumento viene del llamador; +1 alcance extendido)
@@ -163,10 +159,6 @@ Sin candidatos: ninguna función pública alcanza un sink del catálogo.
   - cadena: `extract → _extract_one → _extract_member → chown`
   - cambio de dueño sobre archivos compartidos
   - nivel: base bajo → medio (+1 el argumento viene del llamador)
-- **[MEDIO] permisos** · prioridad 1.6 · `tarfile.TarFile.extractall` (tarfile.py:2322) → `os.chmod` (tarfile.py:2739) · profundidad 3 · **dato del llamador**
-  - cadena: `extractall → _extract_one → _extract_member → chmod`
-  - permisos amplios sobre archivos compartidos
-  - nivel: base bajo → medio (+1 el argumento viene del llamador)
 - **[MEDIO] permisos** · prioridad 1.6 · `tarfile.TarFile.makelink` (tarfile.py:2638) → `os.chmod` (tarfile.py:2739) · profundidad 3 · **dato del llamador**
   - cadena: `makelink → makelink_with_filter → _extract_member → chmod`
   - permisos amplios sobre archivos compartidos
@@ -202,10 +194,6 @@ Sin candidatos: ninguna función pública alcanza un sink del catálogo.
   - cadena: `move`
   - borra un archivo: con una ruta de afuera destruye datos ajenos al módulo
   - nivel: base medio → alto (+1 el argumento viene del llamador)
-- **[ALTO] destructivo** · prioridad 7.5 · `shutil.move` (shutil.py:811) → `os.unlink` (shutil.py:874) · profundidad 0 · **dato del llamador**
-  - cadena: `move`
-  - borra un archivo: con una ruta de afuera destruye datos ajenos al módulo
-  - nivel: base medio → alto (+1 el argumento viene del llamador)
 - **[ALTO] destructivo** · prioridad 7.5 · `shutil.rmtree` (shutil.py:710) → `os.rmdir` (shutil.py:761) · profundidad 0 · **dato del llamador**
   - cadena: `rmtree`
   - borra un directorio con una ruta que puede venir de afuera
@@ -218,14 +206,6 @@ Sin candidatos: ninguna función pública alcanza un sink del catálogo.
   - cadena: `move → rmtree`
   - borra un directorio con una ruta que puede venir de afuera
   - nivel: base medio → alto (+1 el argumento viene del llamador)
-- **[ALTO] destructivo** · prioridad 5.0 · `shutil.rmtree` (shutil.py:710) → `os.rmdir` (shutil.py:681) · profundidad 1 · **dato del llamador**
-  - cadena: `rmtree → _rmtree_safe_fd`
-  - borra un directorio con una ruta que puede venir de afuera
-  - nivel: base medio → alto (+1 el argumento viene del llamador)
-- **[ALTO] destructivo** · prioridad 5.0 · `shutil.rmtree` (shutil.py:710) → `os.rmdir` (shutil.py:636) · profundidad 1 · **dato del llamador**
-  - cadena: `rmtree → _rmtree_unsafe`
-  - borra un directorio con una ruta que puede venir de afuera
-  - nivel: base medio → alto (+1 el argumento viene del llamador)
 - **[ALTO] destructivo** · prioridad 5.0 · `shutil.rmtree` (shutil.py:710) → `os.unlink` (shutil.py:701) · profundidad 1 · **dato del llamador**
   - cadena: `rmtree → _rmtree_safe_fd`
   - borra un archivo: con una ruta de afuera destruye datos ajenos al módulo
@@ -234,26 +214,6 @@ Sin candidatos: ninguna función pública alcanza un sink del catálogo.
   - cadena: `chown`
   - cambio de dueño sobre archivos compartidos
   - nivel: base bajo → medio (+1 el argumento viene del llamador)
-- **[ALTO] destructivo** · prioridad 3.75 · `shutil.move` (shutil.py:811) → `os.rmdir` (shutil.py:681) · profundidad 2 · **dato del llamador**
-  - cadena: `move → rmtree → _rmtree_safe_fd`
-  - borra un directorio con una ruta que puede venir de afuera
-  - nivel: base medio → alto (+1 el argumento viene del llamador)
-- **[ALTO] destructivo** · prioridad 3.75 · `shutil.move` (shutil.py:811) → `os.rmdir` (shutil.py:636) · profundidad 2 · **dato del llamador**
-  - cadena: `move → rmtree → _rmtree_unsafe`
-  - borra un directorio con una ruta que puede venir de afuera
-  - nivel: base medio → alto (+1 el argumento viene del llamador)
-- **[ALTO] destructivo** · prioridad 3.75 · `shutil.move` (shutil.py:811) → `os.unlink` (shutil.py:701) · profundidad 2 · **dato del llamador**
-  - cadena: `move → rmtree → _rmtree_safe_fd`
-  - borra un archivo: con una ruta de afuera destruye datos ajenos al módulo
-  - nivel: base medio → alto (+1 el argumento viene del llamador)
-- **[MEDIO] destructivo** · prioridad 1.67 · `shutil.rmtree` (shutil.py:710) → `os.unlink` (shutil.py:632) · profundidad 1
-  - cadena: `rmtree → _rmtree_unsafe`
-  - borra un archivo: con una ruta de afuera destruye datos ajenos al módulo
-  - nivel: base medio → medio (sin dato del llamador)
-- **[MEDIO] destructivo** · prioridad 1.25 · `shutil.move` (shutil.py:811) → `os.unlink` (shutil.py:632) · profundidad 2
-  - cadena: `move → rmtree → _rmtree_unsafe`
-  - borra un archivo: con una ruta de afuera destruye datos ajenos al módulo
-  - nivel: base medio → medio (sin dato del llamador)
 
 ## `subprocess`
 

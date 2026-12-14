@@ -88,14 +88,28 @@ def main(argv=None):
             r = analyze(t)
             alcance = r["stats"]["reach"]["importers"]
             filas += [(t, f, alcance) for f in r["findings"] if f["severity"] == "critico"]
-        print(f"{len(filas)} críticos en {len(PROFILES)} objetivos")
+        mecanismos = {}
+        for t, f, _a in filas:
+            mecanismos.setdefault(f["sink"], []).append(f["entry"])
+        candidatos = {(t, f["entry"], f["sink"]) for t, f, _a in filas}
+        print(f"{len(filas)} filas · {len(candidatos)} candidatos · {len(mecanismos)} mecanismos "
+              f"· {len({f['category'] for _t, f, _a in filas})} familias")
+        print("por mecanismo:")
+        for sink, entradas in sorted(mecanismos.items(), key=lambda kv: -len(kv[1])):
+            muestra = ", ".join(sorted(set(entradas))[:6])
+            print(f"  {sink:<18} {len(set(entradas)):>2} entradas  {muestra}")
+        print()
         for t, f, _alcance in filas:
             print(f"  {f['score']:<5} {t:<10} {f['entry']:<20} -> {f['sink']:<16} {f['rubric'][:64]}")
         if a.report:
             lineas = ["# PYRAX · candidatos críticos", "",
-                      f"{len(filas)} críticos sobre {len(PROFILES)} objetivos. Un crítico acá significa "
-                      "ejecución de código o control del proceso **con datos del llamador**: no es un "
-                      "fallo por sí solo, es la superficie donde un fallo se vuelve grave.", "",
+                      f"{len(filas)} filas, {len(candidatos)} candidatos, {len(mecanismos)} mecanismos y "
+                      f"{len({f['category'] for _t, f, _a in filas})} familias sobre {len(PROFILES)} "
+                      "objetivos. Las filas cuentan entradas: seis alias de la misma llamada son seis "
+                      "filas y un mecanismo.", "",
+                      "Un crítico acá significa ejecución de código o control del proceso **con datos "
+                      "del llamador**: no es un fallo por sí solo, es la superficie donde un fallo se "
+                      "vuelve grave.", "",
                       "| objetivo | entrada | sink | prioridad | alcance | razón |",
                       "|---|---|---|---|---|---|"]
             for t, f, alcance in filas:

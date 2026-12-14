@@ -506,6 +506,16 @@ def analyze_result(result: dict, root: Path):
                 "score": _score(nivel, True, 0, reach_label),
             })
 
+    # Una función que llama al mismo sink en la misma línea es un candidato, no tres filas.
+    vistos, unicos = set(), []
+    for x in findings:
+        clave = (x["entry"], x["sink"], x["entry_line"])
+        if clave in vistos:
+            continue
+        vistos.add(clave)
+        unicos.append(x)
+    findings = unicos
+
     findings.sort(key=lambda x: (-x["score"], -LEVELS.index(x["severity"]), x["depth"], x["entry"], x["sink"]))
     by_sev = {nivel: 0 for nivel in reversed(LEVELS)}
     for x in findings:
@@ -524,6 +534,11 @@ def analyze_result(result: dict, root: Path):
                   "sinks": sum(len(v) for v in sinks_by_func.values()), "findings": len(findings),
                   "by_severity": by_sev, "by_category": dict(sorted(by_cat.items())),
                   "tainted": tainted, "top_score": findings[0]["score"] if findings else 0,
+                  "distintos": {
+                      "candidatos": len({(x["entry"], x["sink"]) for x in findings}),
+                      "mecanismos": len({x["sink"] for x in findings}),
+                      "familias": len(by_cat),
+                  },
                   "reach": {"importers": n_importers, "level": reach_label},
                   "c_shadowed": sorted(set(sombreados))},
         "findings": findings,
@@ -564,6 +579,14 @@ def overview(names=None):
             "tainted": sum(1 for f in top if f["tainted"]),
         },
         "by_severity": lv,
+        "distintos": {
+            "candidatos": len({(f["target"], f["entry"], f["sink"]) for f in top}),
+            "mecanismos": len({f["sink"] for f in top}),
+            "familias": len(cats),
+            "criticos_mecanismos": len({f["sink"] for f in top if f["severity"] == "critico"}),
+            "criticos_candidatos": len({(f["target"], f["entry"], f["sink"])
+                                         for f in top if f["severity"] == "critico"}),
+        },
         "by_category": dict(sorted(cats.items(), key=lambda kv: -kv[1])),
         "targets": [{"name": r["target"], "reach": r["stats"]["reach"],
                      "by_severity": r["stats"]["by_severity"],
