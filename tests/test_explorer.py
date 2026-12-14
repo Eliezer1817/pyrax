@@ -60,6 +60,30 @@ class FixtureTests(unittest.TestCase):
         self.assertTrue(src["lines"][0].startswith("def add"))
 
 
+class LoopBodyTests(unittest.TestCase):
+    """Hito 0.1 · las definiciones dentro de bucles y match no deben perderse."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.r = explore("loop_pkg", FIX, origin="fixture")
+        cls.by = {s["qualified_name"]: s for s in cls.r["symbols"]}
+
+    def test_for_while_and_match_are_visited(self):
+        for qn, kind in (("loop_pkg.inside_for", "function"),
+                         ("loop_pkg.LOOP_CONST", "variable"),
+                         ("loop_pkg.inside_while", "function"),
+                         ("loop_pkg.inside_match", "function"),
+                         ("loop_pkg.Box.inside_class_for", "method")):
+            self.assertIn(qn, self.by, f"falta {qn}")
+            self.assertEqual(self.by[qn]["kind"], kind, qn)
+
+    def test_loop_bodies_lower_confidence(self):
+        for qn in ("loop_pkg.inside_for", "loop_pkg.inside_while", "loop_pkg.inside_match"):
+            self.assertTrue(self.by[qn]["conditional"], qn)
+            self.assertLess(self.by[qn]["confidence"], 1.0, qn)
+        self.assertFalse(self.by["loop_pkg.visible_top"]["conditional"])
+
+
 class StdlibTests(unittest.TestCase):
     def test_json_and_pathlib(self):
         for name in ("json", "pathlib", "os"):

@@ -30,3 +30,5 @@ Solo biblioteca estándar de Python (≥3.10), sin dependencias; apto para Termu
 - La traza dinámica solo cubre marcos del código del usuario y del módulo objetivo (no las librerías que importa).
 - No hay aislamiento de red: el código ejecutado puede abrir conexiones si el entorno lo permite.
 - La API escucha en 127.0.0.1 por defecto y no tiene autenticación; no la exponga a redes no confiables.
+- `/api/run` rechaza (403) las peticiones con `Origin` de otro sitio y (415) las que no envían
+  `Content-Type: application/json`, para que una web abierta no pueda ejecutar código local.

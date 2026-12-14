@@ -161,10 +161,10 @@ function renderRun() {
   out.innerHTML = `
     <div><span class="badge ${ok ? "" : "w"}">${ok ? "ok" : esc(r.status)}</span> <span class="empty">${r.duration_ms} ms · cpu ${r.resource.cpu_ms} ms · rss ${r.resource.max_rss_mb} MB · ${r.events.length} eventos${r.events_truncated ? " (truncados)" : ""}</span></div>
     <dl><dt>Objetivo</dt><dd>${esc(r.target)}</dd><dt>Límites</dt><dd>${r.limits.timeout_s} s · ${r.limits.mem_mb} MB</dd></dl>
-    <dt>Resultado</dt><pre class="out">${esc(r.result ?? "—")}</pre>
-    ${r.stdout ? `<dt>stdout</dt><pre>${esc(r.stdout)}</pre>` : ""}
-    ${r.stderr ? `<dt>stderr</dt><pre>${esc(r.stderr)}</pre>` : ""}
-    ${r.exception ? `<dt>Excepción</dt><pre class="err">${esc(r.exception.type)}: ${esc(r.exception.message)}${r.exception.line ? `\nlínea ${r.exception.line}` : ""}</pre>` : ""}
+    <dl><dt>Resultado</dt><dd><pre class="out">${esc(r.result ?? "—")}</pre></dd>
+    ${r.stdout ? `<dt>stdout</dt><dd><pre>${esc(r.stdout)}</pre></dd>` : ""}
+    ${r.stderr ? `<dt>stderr</dt><dd><pre>${esc(r.stderr)}</pre></dd>` : ""}
+    ${r.exception ? `<dt>Excepción</dt><dd><pre class="err">${esc(r.exception.type)}: ${esc(r.exception.message)}${r.exception.line ? `\nlínea ${r.exception.line}` : ""}</pre></dd>` : ""}</dl>
     <p class="hint">${esc(r.sandbox || "")}</p>`;
 }
 

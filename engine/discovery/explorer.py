@@ -20,7 +20,8 @@ NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 BASE_LIMITATIONS = [
     "Solo se detectan definiciones estáticas en el nivel de módulo y de clase; funciones anidadas, "
     "símbolos creados por reflexión, exec/setattr o extensiones nativas no aparecen.",
-    "Las definiciones dentro de if/try se marcan como condicionales (confidence 0.6).",
+    "Las definiciones dentro de if/try/with, bucles (for/while) y match se marcan como "
+    "condicionales (confidence 0.6).",
     "Las relaciones de llamadas y flujo de datos no se analizan en el hito 0.1.",
 ]
 
@@ -108,6 +109,12 @@ class _Collector:
                     blocks += [h.body for h in node.handlers] + [node.orelse, node.finalbody]
                 for b in blocks:
                     self.visit_body(b, parent, prefix, in_class, True)
+            elif isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
+                self.visit_body(node.body, parent, prefix, in_class, True)
+                self.visit_body(getattr(node, "orelse", []), parent, prefix, in_class, True)
+            elif isinstance(node, ast.Match):
+                for case in node.cases:
+                    self.visit_body(case.body, parent, prefix, in_class, True)
 
     def _imp(self, module, names, level, node, conditional):
         self.imports.append({"module": module, "names": names, "level": level,

@@ -19,6 +19,21 @@ FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 _cache = {}
 
 
+def _origin_allowed(headers):
+    """True si la petición viene de la propia interfaz (o de un cliente sin Origin).
+
+    Un navegador siempre envía `Origin` en peticiones cruzadas; cualquier web abierta
+    mientras PYRAX corre podría, sin esto, lanzar código vía POST a 127.0.0.1.
+    """
+    origin = headers.get("Origin")
+    if not origin:
+        return True  # curl, tests, scripts locales
+    o = urlparse(origin)
+    if o.scheme not in ("http", "https"):
+        return False
+    return (o.netloc or "").lower() == (headers.get("Host") or "").strip().lower()
+
+
 def get_result(target):
     if target not in PROFILES:
         raise TargetError(f"Objetivo no permitido: {target!r}")
@@ -82,6 +97,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
+        if not _origin_allowed(self.headers):
+            return self._json(403, {"error": "Origen no permitido"})
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            return self._json(415, {"error": "Content-Type debe ser application/json"})
         if urlparse(self.path).path != "/api/run":
             return self._json(404, {"error": "No encontrado"})
         try:

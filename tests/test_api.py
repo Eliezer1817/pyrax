@@ -59,6 +59,40 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.post("/api/run", {"target": "sys", "code": "1"})[0], 400)
         self.assertEqual(self.post("/api/run", {"target": "json", "code": ""})[0], 400)
 
+    def post_raw(self, path, body, content_type, origin=None):
+        headers = {"Content-Type": content_type}
+        if origin:
+            headers["Origin"] = origin
+        req = urllib.request.Request(self.base + path, data=body.encode(),
+                                     headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_run_rejects_foreign_origin(self):
+        """Una web cualquiera no puede ejecutar código vía POST a 127.0.0.1."""
+        body = json.dumps({"target": "json", "code": "m.dumps(1)"})
+        self.assertEqual(self.post_raw("/api/run", body, "application/json",
+                                       origin="https://evil.example")[0], 403)
+        self.assertEqual(self.post_raw("/api/run", body, "application/json",
+                                       origin="null")[0], 403)
+
+    def test_run_requires_json_content_type(self):
+        """text/plain es petición simple: sin preflight CORS, así que se rechaza."""
+        body = json.dumps({"target": "json", "code": "m.dumps(1)"})
+        # el Origin ajeno se rechaza antes (403); sin Origin, lo corta el Content-Type
+        self.assertIn(self.post_raw("/api/run", body, "text/plain",
+                                    origin="https://evil.example")[0], (403, 415))
+        self.assertEqual(self.post_raw("/api/run", body, "text/plain")[0], 415)
+
+    def test_run_accepts_same_origin(self):
+        body = json.dumps({"target": "json", "code": "m.dumps(1)"})
+        c, j = self.post_raw("/api/run", body, "application/json", origin=self.base)
+        self.assertEqual(c, 200)
+        self.assertTrue(j["ok"])
+
     def test_samples_endpoint(self):
         c, b = self.get("/api/samples?target=json")
         self.assertEqual(c, 200)
