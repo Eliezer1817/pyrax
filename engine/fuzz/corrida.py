@@ -64,6 +64,11 @@ def ejecutar(code, timeout=3, mem_mb=512):
 
     dur = int((time.perf_counter() - t0) * 1000)
     err = proc.stderr.decode("utf-8", "replace")
+    if proc.returncode is not None and proc.returncode < 0:
+        # muerte por señal: un proceso que no puede terminar solo es un crash, sin discusión
+        return {"status": "crash", "returncode": proc.returncode,
+                "exception": {"type": SEÑALES.get(proc.returncode, "signal")},
+                "stderr": err[-400:], "duration_ms": dur}
     if proc.returncode == 0:
         return {"status": "ok", "returncode": 0, "exception": None, "stderr": err, "duration_ms": dur}
     if proc.returncode == -9 or "MemoryError" in err:
