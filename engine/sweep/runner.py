@@ -62,7 +62,7 @@ def _ultimo_resumen(dir_salida):
 
 
 def barrer(objetivos=None, sondas=True, oraculos=True, dir_salida=DIR_POR_DEFECTO,
-           desde="alto", progreso=None):
+           desde="alto", progreso=None, fuzz=False):
     """Una vuelta completa. Devuelve el resumen y deja JSON, registro e informe en disco."""
     dir_salida = Path(dir_salida)
     dir_salida.mkdir(parents=True, exist_ok=True)
@@ -98,6 +98,23 @@ def barrer(objetivos=None, sondas=True, oraculos=True, dir_salida=DIR_POR_DEFECT
             "por_nivel": r["stats"]["by_severity"],
             "alcance": r["stats"]["reach"],
         })
+
+    fz = {"hallazgos": [], "resumen": {}}
+    if fuzz:
+        try:
+            from engine.fuzz.casos import CASOS
+            from engine.fuzz.corrida import correr as correr_fuzz
+            from engine.fuzz.mutador import casos as casos_mutados
+            fz = correr_fuzz(list(CASOS) + casos_mutados(200), timeout=4)
+        except Exception as exc:
+            errores.append({"objetivo": "fuzz", "error": f"{type(exc).__name__}: {exc}",
+                            "traza": traceback.format_exc(limit=2)})
+        for h in fz["hallazgos"]:
+            filas.append({"target": h["target"], "entry": h["caso"], "sink": h["veredicto"],
+                          "severity": h["severidad"], "category": "fuzzing",
+                          "score": 12.0 if h["severidad"] == "critico" else 8.0,
+                          "rubric": h["pregunta"], "tainted": True,
+                          "note": h["senal"] or h["excepcion"]})
 
     criticos = [f for f in filas if f["severity"] == "critico"]
     altos = [f for f in filas if f["severity"] == "alto"]
@@ -136,6 +153,7 @@ def barrer(objetivos=None, sondas=True, oraculos=True, dir_salida=DIR_POR_DEFECT
             "sondas_confirmadas": sum(1 for s in sondas_res if s["veredicto"] == "confirmado"),
             "sondas_refutadas": sum(1 for s in sondas_res if s["veredicto"] == "refutado"),
             "oraculos_falla": (orac_res or {}).get("resumen", {}).get("falla", 0),
+            "fuzz_hallazgos": len(fz["hallazgos"]),
         },
         "criticos": [_fila(f) for f in criticos],
         "altos": [_fila(f) for f in altos],
@@ -290,6 +308,8 @@ def render(res):
                 ".py que leer. " + ", ".join(f"`{n['objetivo']}`" for n in res["nativos"][:12])
                 + (" …" if len(res["nativos"]) > 12 else ""), ""]
 
+    if res.get("resumen", {}).get("fuzz_hallazgos") is not None and res["resumen"]["fuzz_hallazgos"]:
+        out += [f"## Fuzzing: {res['resumen']['fuzz_hallazgos']} hallazgos", ""]
     if res["errores"]:
         out += [f"## Objetivos con error: {len(res['errores'])}", ""]
         for e in res["errores"][:15]:

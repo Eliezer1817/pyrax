@@ -28,7 +28,7 @@ def _result(target, code, **kw):
     base = {"schema_version": "0.3", "target": target, "code": code, "ok": False,
             "status": "error", "result": None, "stdout": "", "stderr": "",
             "events": [], "events_truncated": False, "exception": None,
-            "duration_ms": 0, "resource": {}, "limits": {"timeout_s": DEFAULT_TIMEOUT, "mem_mb": 512}}
+            "duration_ms": 0, "resource": {}, "returncode": None, "limits": {"timeout_s": DEFAULT_TIMEOUT, "mem_mb": 512}}
     base.update(kw)
     return base
 
@@ -72,7 +72,7 @@ def run_code(target, code, timeout=DEFAULT_TIMEOUT, mem_mb=512, max_events=300):
         status = "crash"
         if "MemoryError" in tail or proc.returncode == -9:
             status = "limit"
-        return _result(target, code, status=status, stderr=tail,
+        return _result(target, code, status=status, stderr=tail, returncode=proc.returncode,
                        duration_ms=int((time.perf_counter() - t0) * 1000),
                        exception={"type": "RuntimeError", "message": "el subproceso no devolvió resultado", "line": None},
                        limits={"timeout_s": timeout, "mem_mb": mem_mb})

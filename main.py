@@ -30,6 +30,13 @@ def main(argv=None):
     o.add_argument("--solo", action="append", help="Solo este oráculo o módulo (repetible)")
     o.add_argument("--out", help="Archivo JSON de salida")
     o.add_argument("--report", help="Informe Markdown en esta ruta")
+    fz = sub.add_parser("fuzz", help="Fuzzing dirigido: entradas hostiles contra los parsers (hito 0.7)")
+    fz.add_argument("--solo", action="append", help="Objetivo concreto (repetible)")
+    fz.add_argument("--caso", action="append", help="Caso concreto (repetible)")
+    fz.add_argument("--timeout", type=int, default=3, help="Segundos por caso (por defecto 3)")
+    fz.add_argument("--report", help="Informe Markdown")
+    fz.add_argument("--json", help="Resultado crudo en JSON")
+    fz.add_argument("--repro", default="runs", help="Carpeta para los repros de los hallazgos")
     sw = sub.add_parser("sweep", help="Barrido automático: recorre objetivos y guarda lo encontrado")
     sw.add_argument("--todos", action="store_true",
                     help="Todos los módulos de la stdlib, no solo los perfiles")
@@ -42,6 +49,8 @@ def main(argv=None):
     sw.add_argument("--cada", type=int, default=0, help="Minutos entre vueltas (0 = una sola)")
     sw.add_argument("--vueltas", type=int, default=1, help="Cuántas vueltas (0 = sin fin)")
     sw.add_argument("--progreso", action="store_true", help="Mostrar objetivo por objetivo")
+    sw.add_argument("--fuzz", action="store_true",
+                    help="Incluir el fuzzing dirigido y por mutación en la vuelta")
     v = sub.add_parser("verify", help="Sondas: confirma o descarta cada candidato (hito 0.4)")
     v.add_argument("target", nargs="?", help="Objetivo (por defecto todos)")
     v.add_argument("--out", help="Archivo JSON de salida")
@@ -186,6 +195,25 @@ def main(argv=None):
                 f.write(render_verify(res) + "\n")
             print(f"informe -> {a.report}", file=sys.stderr)
         return 0
+    if a.cmd == "fuzz":
+        import platform as _plat
+        from engine.fuzz.corrida import correr, render_fuzz
+        c = correr(timeout=a.timeout, solo=a.solo, ids=a.caso, dir_repro=a.repro)
+        r = c["resumen"]
+        print(f"{r['casos']} casos · {r['hallazgos']} hallazgos · crash {r['crash']} · "
+              f"cuelgue {r['cuelgue']} · error interno {r['error_interno']} · "
+              f"rechazo {r['rechazo']} · acepta {r['acepta']} · límite {r['limite']}")
+        for h in c["hallazgos"]:
+            print(f"  {h['severidad']:<8} {h['caso']:<24} {h['veredicto']:<14} "
+                  f"{h['senal'] or h['excepcion']:<14} {h['pregunta'][:56]}")
+        if a.report:
+            with open(a.report, "w", encoding="utf-8") as fh:
+                fh.write(render_fuzz(c, _plat.python_version()))
+            print(f"informe -> {a.report}", file=sys.stderr)
+        if a.json:
+            with open(a.json, "w", encoding="utf-8") as fh:
+                json.dump(c, fh, ensure_ascii=False, indent=2)
+        return 0
     if a.cmd == "sweep":
         from engine.sweep.runner import barrer
         from engine.sweep.runner import objetivos as lista_objetivos
@@ -197,12 +225,14 @@ def main(argv=None):
                   f"{time.strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
             res = barrer(objetivos=nombres, sondas=not a.sin_sondas,
                          oraculos=not a.sin_oraculos, dir_salida=a.out, desde=a.desde,
-                         progreso=(lambda m: print(m, flush=True)) if a.progreso else None)
+                         progreso=(lambda m: print(m, flush=True)) if a.progreso else None,
+                         fuzz=a.fuzz)
             r = res["resumen"]
             print(f"críticos {r['criticos']} · altos {r['altos']} ({r['mecanismos_altos']} mecanismos) "
                   f"· nuevos {r['nuevos']} · sondas {r['sondas_confirmadas']} confirmadas/"
                   f"{r['sondas_refutadas']} refutadas · oráculos fallan {r['oraculos_falla']} "
-                  f"· errores {r['con_error']} · {res['duracion_s']} s", flush=True)
+                  f"· fuzz {r.get('fuzz_hallazgos', 0)} · errores {r['con_error']} "
+                  f"· {res['duracion_s']} s", flush=True)
             print(f"informe -> {res['carpeta']}/informe.md", flush=True)
             if a.vueltas == 0 or vueltas < a.vueltas:
                 print(f"esperando {a.cada} min…", flush=True)
