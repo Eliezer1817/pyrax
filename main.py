@@ -37,6 +37,11 @@ def main(argv=None):
     fz.add_argument("--report", help="Informe Markdown")
     fz.add_argument("--json", help="Resultado crudo en JSON")
     fz.add_argument("--repro", default="runs", help="Carpeta para los repros de los hallazgos")
+    co = sub.add_parser("continuity",
+                        help="Continuidad semántica entre transformaciones (hito 0.8)")
+    co.add_argument("--frontier", default="B1", choices=["B1"], help="Frontera a medir")
+    co.add_argument("--out", help="Archivo JSON de salida")
+    co.add_argument("--report", help="Informe Markdown en esta ruta")
     sw = sub.add_parser("sweep", help="Barrido automático: recorre objetivos y guarda lo encontrado")
     sw.add_argument("--todos", action="store_true",
                     help="Todos los módulos de la stdlib, no solo los perfiles")
@@ -175,6 +180,29 @@ def main(argv=None):
         if a.report:
             with open(a.report, "w", encoding="utf-8") as fh:
                 fh.write(render_oraculos(res) + "\n")
+            print(f"informe -> {a.report}", file=sys.stderr)
+        return 0
+    if a.cmd == "continuity":
+        from engine.continuity.runner import correr as correr_continuidad
+        from engine.continuity.runner import render as render_continuidad
+        res = correr_continuidad(frontera=a.frontier)
+        r = res["resumen"]
+        cal = res["calibracion"]
+        print(f"frontera {res['frontera']} · Python {res['python']} · {r['total']} casos · "
+              f"cumplen {r['cumple']} · fallan {r['falla']} · no aplican {r['no aplica']} · "
+              f"aciertos {r['aciertos']}/{r['total']}")
+        print(f"calibración: negativo {'ok' if cal['negativo_ok'] else 'FALLA'} · "
+              f"positivo {'ok' if cal['positivo']['ok'] else 'FALLA'} · "
+              f"instrumento {'válido' if cal['instrumento_valido'] else 'NO válido'}")
+        for h in res["hallazgos"]:
+            if h["estatus"] != "cumple":
+                print(f"  >> {h['id']:<22} {h['estatus']:<9} {h['observado'][:60]}")
+        if a.out:
+            with open(a.out, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(res, ensure_ascii=False, indent=2) + "\n")
+        if a.report:
+            with open(a.report, "w", encoding="utf-8") as fh:
+                fh.write(render_continuidad(res) + "\n")
             print(f"informe -> {a.report}", file=sys.stderr)
         return 0
     if a.cmd == "verify":

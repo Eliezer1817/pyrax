@@ -57,11 +57,22 @@ de inflar la cuenta. Son **candidatos**:
 la confirmación exige una entrada concreta, y `experiments/verify_extraction.py` muestra
 cómo se pasa de candidato a hecho verificado.
 
+La continuidad semántica (hito 0.8) cambia el objeto de estudio: en vez de preguntar si una
+función es peligrosa, pregunta si el significado que el lenguaje declara sobrevive a sus
+transformaciones. La frontera **B1** (fuente → AST → `ast.unparse` → AST) es la calibración
+del instrumento: 31 casos, ninguno pierde estructura en CPython 3.12. Antes del resultado se
+comprueban dos controles —que el detector no inventa diferencias ni es ciego—, porque sin
+ellos un «cumple» no distingue entre continuidad del significado y ceguera del instrumento.
+B2, B3 y B4 usan el mismo registro de seis respuestas (esperado, observado, frontera,
+permitido por la especificación, reproducible, evidencia). Detalle en
+`docs/hito-0.8-continuidad.md`.
+
 ## Uso
 ```
 python main.py targets
 python main.py explore pathlib --out pathlib.json
 python main.py analyze tarfile --out tarfile.json --report tarfile.md   # hito 0.2
+python main.py continuity --report docs/hito-0.8-continuidad.md        # hito 0.8
 python main.py serve            # http://127.0.0.1:8000  (PYRAX_HOST / PYRAX_PORT)
 python -m unittest discover -s tests -t .
 ```

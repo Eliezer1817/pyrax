@@ -1,0 +1,76 @@
+"""Corpus de la calibración B1.
+
+Cada caso estresa una familia de sintaxis donde la reconstrucción podría perder algo. El
+veredicto `esperado` se declara acá, antes de medir: si se escribiera después de ver el
+resultado, la calibración no diría nada.
+
+Todos declaran `cumple` a propósito. Un caso que fallara por diseño no calibraría el
+instrumento: lo estaría probando con una expectativa elegida para que falle.
+"""
+from engine.continuity.modelo import Caso
+
+CORPUS = [
+    Caso("aritmetica", "x = (1 + 2) * 3 ** 2 // 7 % 5\n",
+         "cumple", "precedencia y asociatividad: el orden se codifica en el árbol, no en el texto"),
+    Caso("comparacion-encadenada", "ok = 1 < 2 <= 3 != 4\n",
+         "cumple", "la cadena se aplana en un solo Compare con dos operadores"),
+    Caso("comprension", "pares = [n for n in range(10) if n % 2 == 0]\n",
+         "cumple", "comprensión con condición: el generador interno debe sobrevivir"),
+    Caso("generador", "g = (x * 2 for x in range(3))\n",
+         "cumple", "expresión generadora: paréntesis y alcance propio"),
+    Caso("lambda-yield", "f = lambda: (yield)\n",
+         "cumple", "yield dentro de lambda: nodo poco común en código escrito a mano"),
+    Caso("fstring-debug", 'x = 1\ns = f"{x=}"\n',
+         "cumple", "el especificador de depuración vive en Constant, no en el texto"),
+    Caso("fstring-anidada", 'x = 1\ns = f"{x:{x}}"\n',
+         "cumple", "especificador de formato anidado: JoinedStr dentro de JoinedStr"),
+    Caso("fstring-comillas", "s = f\"{'a'}\"\n",
+         "cumple", "comillas iguales dentro de la f-string (PEP 701, 3.12+)"),
+    Caso("match", 'def f(x):\n    match x:\n        case [a, b] if a > b:\n            return a\n'
+                  '        case {"k": v}:\n            return v\n        case _:\n            return None\n',
+         "cumple", "coincidencia de patrones: secuencia, mapeo y guarda"),
+    Caso("except-star", "try:\n    pass\nexcept* ValueError:\n    pass\n",
+         "cumple", "except*: grupo de excepciones, sintaxis propia"),
+    Caso("async-comp", "async def f():\n    return [x async for x in y]\n",
+         "cumple", "comprensión asíncrona dentro de una corrutina"),
+    Caso("decorador", "import functools\n@functools.lru_cache(maxsize=None)\ndef g(x):\n    return x\n",
+         "cumple", "decorador con llamada: la expresión se conserva, no se evalúa"),
+    Caso("clase-docstring", 'class A:\n    """doc"""\n    def m(self):\n        return super().m()\n',
+         "cumple", "docstring como primer elemento del cuerpo y llamada a super()"),
+    Caso("pep695-generic", "def f[T](x: T) -> T:\n    return x\n",
+         "cumple", "genéricos con parámetros de tipo (PEP 695, 3.12+)"),
+    Caso("pep695-type", "type X = int\n",
+         "cumple", "alias de tipo con la sentencia type (PEP 695)"),
+    Caso("pep695-class", "class C[T]:\n    pass\n",
+         "cumple", "clase genérica: type_params como campo del nodo"),
+    Caso("with-parent", "with (a() as b, c() as d):\n    pass\n",
+         "cumple", "gestores de contexto entre paréntesis (3.10+)"),
+    Caso("star-subscript", "x = a[*b]\n",
+         "cumple", "desempaquetado dentro de un subíndice"),
+    Caso("annassign", "x: int\n",
+         "cumple", "anotación sin valor: AnnAssign con value=None"),
+    Caso("slice-tuple", "x = a[1:2, ::3]\n",
+         "cumple", "rebanada multidimensional: Tuple de Slice dentro del subíndice"),
+    Caso("yield-from", "def g():\n    yield from range(3)\n",
+         "cumple", "yield from: delegación explícita"),
+    Caso("raise-from", "raise ValueError() from None\n",
+         "cumple", "raise ... from None: causa explícita"),
+    Caso("global", "def f():\n    global x\n    x = 1\n",
+         "cumple", "sentencia global dentro de una función"),
+    Caso("bytes-nul", 'b = b"\\x00"\n',
+         "cumple", "byte nulo: el valor del Constant no puede perder información"),
+    Caso("raw-string", 'import re\np = re.compile(r"\\d+")\n',
+         "cumple", "cadena cruda: la barra invertida es contenido, no escape"),
+    Caso("num-octal", "x = 0o777\n",
+         "cumple", "base octal: el texto puede cambiar, el valor no"),
+    Caso("unicode-ident", 's = "ñandú"\n',
+         "cumple", "literales no ASCII: el valor no depende de la codificación"),
+    Caso("type-ignore", "x = 1  # type: ignore\n",
+         "cumple", "comentario de tipo: Module.type_ignores tiene que conservarse"),
+    Caso("concatenada", 's = "a" "b"\n',
+         "cumple", "literales adyacentes: el parser ya los unió antes de reconstruir"),
+    Caso("del-sub", "del x[0]\n",
+         "cumple", "borrado de un subíndice: Delete con contexto Del"),
+    Caso("assert-msg", 'assert x, "m"\n',
+         "cumple", "assert con mensaje: dos campos del mismo nodo"),
+]
